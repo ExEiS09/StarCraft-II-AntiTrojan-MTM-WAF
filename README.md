@@ -1,174 +1,195 @@
 # TheSep Guard
 
-**Экспериментальный защитный компаньон для StarCraft II под Windows.**
+**An experimental security companion for StarCraft II on Windows.**
 
-TheSep Guard разрабатывается для уменьшения рисков, связанных с загрузкой и обработкой пользовательских ресурсов в StarCraft II, прежде всего в разделе «Игротека» (Arcade) и пользовательских играх. Он объединяет сетевую фильтрацию, предварительную проверку отдельных ресурсов, наблюдение за файловым кешем и экспериментальную изоляцию процесса.
+TheSep Guard aims to reduce the risks associated with downloading and processing user-generated content in StarCraft II, particularly in the Arcade and custom games. It combines network filtering, resource validation before delivery, file cache monitoring, and experimental process isolation.
 
-Это независимый проект, не связанный с Blizzard Entertainment. Он не является патчем игры или заменой Microsoft Defender.
+This is an independent project. It is not affiliated with Blizzard Entertainment, does not patch the game, and is not a replacement for Microsoft Defender.
 
-## 1. Проблематика
+[Русская версия](README.ru.md)
 
-StarCraft II при работе с пользовательским контентом загружает метаданные, превью, карты и другие файлы. Часть данных может сохраняться в кеше автоматически, ещё до начала матча. Такой контент поступает из внешнего источника и должен рассматриваться как недоверенный.
+## 1. Background
 
-22–23 декабря 2026 года игроки сообщили о подозрительных файлах и срабатываниях антивируса после открытия Arcade. На момент подготовки этого документа публичные материалы описывают доставку подозрительных ресурсов, но не дают достаточного подтверждения массового успешного исполнения вредоносного кода. Это разные события: обнаружение файла антивирусом не означает автоматически заражение компьютера.
+When handling user-generated content, StarCraft II downloads metadata, previews, maps, and other resources. Some of these files may be cached automatically, even before a match begins. Content received from external sources should be treated as untrusted input.
 
-- [Сообщение игроков на официальном форуме SC2](https://us.forums.blizzard.com/en/sc2/t/viruses-being-auto-downloaded-when-opening-arcade-tab/33294)
-- [Независимое исследование сообщества](https://www.reddit.com/r/starcraft/comments/1yrf34o/investigation_update_sc2_arcade_malware_recovered/)
+On December 22–23, 2026, players reported suspicious files and antivirus detections after opening the Arcade. At the time of writing, public reports describe the delivery of suspicious resources but do not establish widespread successful execution of malicious code. An antivirus detection alone does not mean that a computer has been compromised.
 
-Цель проекта — ограничить некоторые пути доставки таких данных, проверить известные индикаторы компрометации (IOC) и уменьшить доступ игры к ресурсам системы. Полностью устранить неизвестную уязвимость снаружи игрового клиента Guard не может.
+- [Player reports on the official StarCraft II forums](https://us.forums.blizzard.com/en/sc2/t/viruses-being-auto-downloaded-when-opening-arcade-tab/33294)
+- [Independent community investigation](https://www.reddit.com/r/starcraft/comments/1yrf34o/investigation_update_sc2_arcade_malware_recovered/)
 
-## 2. Что делает TheSep Guard
+The project aims to restrict selected delivery paths, check resources against known indicators of compromise (IOCs), and reduce the game's access to system resources. It cannot fix an unknown vulnerability inside the game client itself.
 
-| Механизм | Назначение | Ограничение |
+## 2. What TheSep Guard does
+
+| Component | Purpose | Limitations |
 |---|---|---|
-| WFP (Windows Filtering Platform) | Временные правила для сетевых соединений конкретного SC2_x64.exe | Не перехватывает весь трафик Battle.net, локальный TCP или разрешённый порт 1119 |
-| Локальный HTTP-прокси | Принимает запросы клиента по ограниченному маршруту EU CDN | Не является универсальным прокси; неизвестные запросы отклоняет |
-| Preflight | Удерживает поддерживаемый объект до проверки размера, SHA-256, IOC, AMSI и структуры | Допуск ограниченного формата не доказывает безопасность содержимого |
-| Аудит и монитор кеша | Проверяют известные признаки в доступных файлах до, во время и после сеанса | Не блокируют чтение файла игрой; возможны гонки, пропуски и занятые файлы |
-| AppContainer (v0.32) | Экспериментальная изоляция процесса через штатный API Windows | Пока отдельный офлайн-режим, интеграция с Battle.net и сетевым Guard не проверена |
+| Windows Filtering Platform (WFP) | Applies temporary network rules to a specific SC2_x64.exe | Does not cover all Battle.net traffic, local TCP connections, or traffic on the permitted port 1119 |
+| Local HTTP proxy | Handles a narrowly defined request path to the EU CDN | Not a general-purpose proxy; unrecognized requests are rejected |
+| Resource preflight | Holds supported resources until size, SHA-256, IOC, AMSI, and structural checks are complete | Passing a restricted format validator does not establish that content is safe |
+| Cache audit and monitoring | Checks accessible files for known indicators before, during, and after a session | Does not prevent the game from reading files; race conditions, missed events, and locked files are possible |
+| AppContainer (v0.32) | Experiments with native Windows process isolation | Separate offline mode; integration with Battle.net and the network guard remains unverified |
 
-Guard не загружает и не исполняет специально вредоносные файлы для самотестов, не удаляет игровой кеш, не устанавливает драйвер, не отключает Defender и не внедряется в игровой процесс. Сетевая проверка AMSI может использовать облачные службы антивирусного поставщика.
+Guard does not deliberately download or execute malware for its self-tests, delete the game cache, install a driver, disable Defender, or inject code into the game process. AMSI scanning may involve the antivirus vendor's cloud services.
 
-## 3. Схема работы
+## 3. Architecture
 
-### Сетевой режим (preflight)
+### Network mode (preflight)
 
 ```text
                          Windows
-                             │
-                  ┌──────────┴──────────┐
-                  │   TheSep Guard      │
-                  │  обычный процесс   │
-                  └───┬─────────────┬───┘
-                      │             │
-            WFP helper (UAC)     Аудит кеша
-            временные фильтры    + монитор событий
-                      │             │
-                      ▼             ▼
-        SC2_x64.exe ──────────── Файловый кеш
-              │                      ▲
-              │ ограниченный HTTP    │ запись игрой/лаунчером
-              ▼                      │
-       127.0.0.1:8573 ──────────── Guard наблюдает
-              │
-              ▼
-       Проверка запроса
-              │
-       HTTPS к фиксированному EU CDN
-              │
-              ▼
-        Буфер до 4 МиБ
-              │
-       HTTP-статус / длина /
-       SHA-256 / IOC / AMSI /
-       узкая проверка формата
-              │
-          ┌───┴───┐
-        допуск   отказ
-          │       │
-          ▼       ▼
-         SC2    HTTP 403
+                            |
+                  +---------+---------+
+                  |   TheSep Guard    |
+                  |  Standard user    |
+                  +---+-----------+---+
+                      |           |
+           WFP helper (UAC)    Cache audit
+           Temporary filters   + file event monitor
+                      |           |
+                      v           v
+             SC2_x64.exe ------ File cache
+                 |                  ^
+                 | Restricted HTTP  | Game/launcher writes
+                 v                  |
+          127.0.0.1:8573 ------ Guard observes
+                 |
+                 v
+          Request validation
+                 |
+          HTTPS to fixed EU CDN
+                 |
+                 v
+          Buffer up to 4 MiB
+                 |
+          HTTP status / length /
+          SHA-256 / IOC / AMSI /
+          Restricted format validation
+                 |
+             +---+---+
+           Allow    Reject
+             |       |
+             v       v
+            SC2    HTTP 403
 ```
 
-WFP ограничивает внешний TCP клиента до порта 1119 и блокирует UDP. Локальный TCP остаётся доступен. Правила создаются в динамической сессии и проверяются при установке и удалении. Они относятся к точному пути поддерживаемой версии SC2; другие процессы не ограничены этими правилами.
+WFP restricts external TCP connections from the client to port 1119 and blocks UDP. Local TCP remains available. Filters are created in a dynamic session and verified during installation and removal. They apply to the exact executable path of the supported SC2 version; other processes are not restricted by these rules.
 
-Прокси слушает только loopback и принимает строгий GET к известному EU CDN при подтверждении пути процесса. Объект .s2mv целиком удерживается в памяти; запрос к upstream выполняется по HTTPS без перенаправлений, cookies и автоматической аутентификации. Действуют лимиты размера, времени и количества попыток. Допускаются только узкие подмножества TGA, PNG без ICC и DDS. Карты, архивы, .wows, PNG с ICC и другие неподдерживаемые ресурсы не выдаются через этот прокси. Они могут существовать на других маршрутах, которые Guard не контролирует.
+The proxy listens only on loopback and accepts strictly validated GET requests to the known EU CDN after verifying the requesting process's executable path. An entire `.s2mv` object is buffered in memory. Upstream requests use HTTPS without redirects, cookies, or automatic authentication. Size, timeout, and retry limits apply. Only narrow subsets of TGA, PNG without ICC profiles, and DDS are eligible for delivery.
 
-Монитор кеша использует уведомления Windows о файловых изменениях. Он проверяет имена и заголовки, ограниченные метаданные .s2mh/.s2ml и отдельные SHA-256. Занятые обычные файлы повторно проверяются, но не считаются безопасными до чтения. При известных подозрительных признаках или критическом сбое монитор останавливает прокси и предлагает закрыть игру. Он не является файловым minifilter.
+Maps, archives, `.wows` files, PNG files with ICC profiles, and other unsupported resources are not served through this proxy. They may still be available through other paths that Guard does not control.
 
-### Режим AppContainer (новый, отдельный эксперимент)
+Cache monitoring uses Windows file change notifications. It checks file names and headers, selected `.s2mh` and `.s2ml` metadata, and specific SHA-256 hashes. Temporarily locked ordinary files are retried rather than treated as safe before they can be read. If known suspicious indicators are found or a critical failure occurs, the monitor stops the proxy and prompts the user to close the game. It is not a file system minifilter.
+
+### AppContainer mode (new, separate experiment)
 
 ```text
-      TheSep Guard (обычный пользователь)
-                       │
-         временный AppContainer-профиль
-         SECURITY_CAPABILITIES: 0
-                       │
-         STARTUPINFOEX + закрытый Job Object
-                процесс приостановлен
-                       │
-        проверка SID, токена, Low IL,
-        отсутствия capabilities и Job
-                       │
-              всё подтверждено?
-                 │          │
-                да         нет
-                 │          └── отказ, остановка
-                 ▼
-       Безвредный дочерний процесс
-       • попытка открыть контрольный файл
-       • попытка соединения с loopback
-                 │
-       обе операции запрещены?
-                 │
-           только после успеха
-                 ▼
-      отдельное подтверждение пользователя
-      SC2 напрямую, без Battle.net, до 20 с
-                 │
-       завершение Job, удаление профиля
+        TheSep Guard (standard user)
+                     |
+          Temporary AppContainer profile
+          SECURITY_CAPABILITIES: 0
+                     |
+          STARTUPINFOEX + Job Object
+          Child process starts suspended
+                     |
+          Verify SID, token, low integrity,
+          zero capabilities and job membership
+                     |
+             All checks passed?
+                |          |
+               Yes         No
+                |          +--- Abort
+                v
+           Harmless child process
+           - Try reading a control file
+           - Try connecting to loopback
+                |
+           Both operations denied?
+                |
+           Only after a successful test
+                v
+           Separate user confirmation
+           SC2 directly, without Battle.net,
+           for up to 20 seconds
+                |
+           Terminate job, remove profile
 ```
 
-AppContainer ограничивает процесс средствами ОС. Guard не меняет ACL установленной игры, не предоставляет сетевые capabilities, не добавляет исключения loopback и не повышает права тестового процесса. Для безопасного самотеста он создаёт одноразовый профиль, копию собственного EXE внутри его каталога и отдельный контрольный файл. При завершении удаляет созданные специально для теста файлы и профиль, проверяет завершение дочернего процесса. Если очистка не подтверждена, это отражается в отчёте.
+AppContainer restricts the process using native operating system mechanisms. Guard does not change the installed game's ACLs, grant network capabilities, add loopback exemptions, or elevate the test process. For the harmless self-test it creates a disposable profile, a copy of its own executable inside the profile's directory, and a separate control file. On completion it removes the test files and profile and verifies that the child process has terminated. Any unconfirmed cleanup is reported.
 
-Офлайн-режим **не включает WFP и сетевой preflight**; перед попыткой запуска игры пользователь отдельно отключает сеть. Совместимость прямого запуска, графики, Battle.net и авторизации пока неизвестна. Это не замена полноценной виртуальной машине и не подтверждённая защита Arcade.
+The offline mode **does not include WFP or network preflight**. Before attempting to launch the game, the user must disconnect the machine from the network. Compatibility with direct game launch, graphics, Battle.net, and authentication is unknown. This mode is neither a substitute for a fully isolated virtual machine nor verified protection for the Arcade.
 
-## 4. Как использовать
+## 4. Usage
 
-### Требования
+### Requirements
 
-- Windows x64, целевая ОС для этой сборки — Windows 10/11 (на Windows 11 Home прежний сетевой стенд проверялся; новая AppContainer-ветка ещё нет). Windows 8 не поддержана как проверенная эксплуатационная конфигурация.
-- Установленная игра: `C:\Program Files (x86)\StarCraft II\Versions\Base98745\SC2_x64.exe`. Другие пути/версии требуют адаптации.
-- Обновлённые Windows и Microsoft Defender.
-- Отдельный тестовый ПК без личных данных, личных аккаунтов, доступа к домашней/рабочей сети и общим папкам.
+- 64-bit Windows. This build targets Windows 10/11. The previous network test setup was tested on Windows 11 Home; the new AppContainer branch has not yet been tested on Windows. Windows 8 is not a verified configuration.
+- The installed game executable at `C:\Program Files (x86)\StarCraft II\Versions\Base98745\SC2_x64.exe`. Other paths or game builds require adaptation.
+- Up-to-date Windows and Microsoft Defender.
+- A dedicated test machine without personal data or personal accounts, access to home or work networks, or shared folders.
 
-Приложение не требует Python, Visual Studio или установки драйверов на клиенте. EXE не подписан; не отключайте защитные механизмы Windows для его запуска. Исходники и сборочный скрипт прилагаются.
+No Python, Visual Studio, or additional driver installation is required on the client machine. The executable is unsigned; do not disable Windows security features to run it. The source code and build script are included.
 
-### 4.1. AppContainer: первый тест v0.32
+**Interface language:** v0.32 currently uses Russian dialogs. In the instructions below, **Yes (Да)** and **No (Нет)** refer to the corresponding buttons in the current build.
 
-1. Закройте SC2, Battle.net и Agent штатным способом.
-2. Запустите `TheSepGuard-v0.32-RU.exe` **как обычный пользователь**, не администратор.
-3. В первом окне выберите **Да — AppContainer**. Подтвердите безвредный самотест.
-4. Если тест пройден, приложение предложит запуск SC2 напрямую. Для проверки совместимости на выделенной машине отключите Wi-Fi/Ethernet, затем подтвердите запуск. Если не готовы, нажмите «Нет».
-5. Игра получит до 20 секунд для запуска. Не входите в аккаунт и не открывайте игротеку. На экране появится отчёт с кодом стадии, результатом проверки токена, временем жизни процесса и результатом очистки.
+### 4.1. AppContainer: first test in v0.32
 
-Успешный самотест означает, что конкретный тестовый процесс не получил доступ к контрольному файлу и loopback. Он не доказывает изоляцию всех возможных ресурсов или безопасность SC2.
+1. Close SC2, Battle.net, and Agent normally.
+2. Run `TheSepGuard-v0.32-RU.exe` as a **standard user**, not as administrator.
+3. In the first dialog, select **Yes (Да) — AppContainer**. Confirm the harmless self-test.
+4. If the self-test passes, Guard offers to launch SC2 directly. On the dedicated test machine, disconnect Wi-Fi and Ethernet before confirming. Select **No (Нет)** if you are not ready.
+5. The game has up to 20 seconds to start. Do not sign in or open the Arcade. A report displays the stage code, token verification result, process lifetime, and cleanup result.
 
-### 4.2. Сетевой эксперимент
+A successful self-test establishes only that the specific test process could not access the control file or loopback. It does not demonstrate isolation of every possible resource or establish that SC2 is safe.
 
-1. Закройте игру и лаунчер.
-2. В первом окне нажмите **Нет — обычные режимы Guard**.
-3. Далее **Да → Да**, согласитесь с условиями. Возможен запрос UAC для вспомогательного WFP-процесса; основной EXE не нужно запускать от администратора.
-4. После предварительного аудита Guard запускает Battle.net. Проверяем только загрузку до главного меню.
-5. Закройте SC2 и лаунчер, затем нажмите OK и просмотрите итоговый отчёт. Сетевой режим ограничен 15 минутами. При неподтверждённом откате закройте игру и перезагрузите выделенный ПК.
+### 4.2. Network experiment
 
-**Не открывайте Arcade или матчи ради проверки.** Если эксперимент не проходит, не выключайте штатную защиту и не пытайтесь самостоятельно ослабить фильтры.
+1. Close the game and launcher.
+2. In the first dialog, select **No (Нет) — regular Guard modes**.
+3. Select **Yes (Да) → Yes (Да)** and confirm the experiment. A UAC prompt may appear for the WFP helper; the main executable does not need to run as administrator.
+4. After the initial cache audit, Guard starts Battle.net. Test only as far as the main menu.
+5. Close SC2 and the launcher, then click OK and review the final report. The network mode is limited to 15 minutes. If filter removal cannot be confirmed, close the game and reboot the dedicated test machine.
 
-### 4.3. Остальные режимы
+**Do not open the Arcade or start a match as part of this test.** If the experiment fails, do not disable built-in security features or manually weaken the filters.
 
-После выбора «Нет — обычные режимы Guard»:
+### 4.3. Other modes
 
-- **Нет → Да** — аудит локального кеша, ничего не удаляет.
-- **Нет → Нет** — самотест анализаторов и AMSI.
-- **Да → Нет** — контрольная загрузка известных CDN-образцов через HTTPS с тестовой выдачей по локальному TCP, без запуска игры.
+After selecting **No (Нет) — regular Guard modes** in the first dialog:
 
-## 5. Статус проекта
+| Selection | Function |
+|---|---|
+| No → Yes | Local cache audit; no files are deleted |
+| No → No | Analyzer and AMSI self-tests |
+| Yes → No | Controlled HTTPS download of known CDN samples and test delivery over local TCP, without launching the game |
 
-На выделенной Windows 11 Home в предыдущих версиях подтверждены запуск до главного меню, установка/откат WFP 4/4, локальная TCP-выдача проверенного TGA тестовому получателю, мониторинг кеша и повторные чтения занятых файлов. В v0.31 старт и завершение прошли без ошибок, пять отложенных чтений восстановлены, один временный файл исчез, после выхода в 24 115 файлах не обнаружено известных признаков в проверенных данных.
+## 5. Project status
 
-Ни один из этих результатов не подтверждает полноценную защиту во время загрузки Arcade. Кэш может меняться между проверкой и чтением, другие сетевые маршруты и процессы не охвачены. В версии 0.32 добавлены 19 тестов логики допуска AppContainer; они и прежние регрессии прошли на Linux. Системные API AppContainer и запуск игры на Windows ещё предстоит испытать.
+Previous versions were tested on a dedicated Windows 11 Home machine. The tests confirmed that the game could reach its main menu, that all four WFP filters were installed and removed, that a validated TGA could be delivered over local TCP to a test receiver, and that cache monitoring and retries of locked files worked.
 
-Если вы подозреваете компрометацию, приоритет — штатный антивирус, обновления и проверка системы, а не этот эксперимент. До появления подтверждённого исправления или надёжной изоляции не используйте Guard как разрешение играть в потенциально опасный пользовательский контент.
+In v0.31, startup and shutdown completed without errors. All five deferred reads were recovered, one temporary file disappeared, and the post-session audit found no known indicators in the inspected data across 24,115 files.
 
-## 6. Исходный код и сборка
+None of these results establishes comprehensive protection while loading the Arcade. The cache can change between inspection and use; other network paths and processes remain outside the current coverage.
 
-Клиент написан на C с нативными Win32 API. Сборка выполняется скриптом `build.sh` на Linux с GCC, binutils и Python 3 (для преобразования объектного файла). На машине пользователя Python не требуется.
+Version 0.32 introduces 19 new AppContainer admission-logic tests. These tests and the previous regression suite passed on Linux. The actual AppContainer APIs and isolated game launch still need to be tested on Windows.
 
-- `appcontainer.h`, `ac_core.h` — эксперимент AppContainer, проверка токена, Job Object.
-- `listener.h`, `wfp_worker.h`, `ipc.h` — сетевой стенд, WFP и взаимодействие с helper.
-- `quarantine_win.h`, `live_policy.h`, валидаторы форматов — предвыдачная проверка.
-- `cache_audit.h`, `cache_watch.h`, `retry_queue.h` — аудит, мониторинг и отложенные чтения.
-- `*_test.c` — стендовые тесты.
-- `CHANGELOG.md` и `DESIGN-HISTORY.md` — история версий и технические детали.
+If you suspect a compromise, prioritize established antivirus tools, system updates, and incident investigation rather than this experiment. Until a verified fix or reliable isolation is available, do not treat Guard as authorization to play potentially unsafe user-generated content.
 
-Документация Microsoft: [AppContainer](https://learn.microsoft.com/windows/win32/secauthz/appcontainer-isolation), [профиль контейнера](https://learn.microsoft.com/windows/win32/api/userenv/nf-userenv-createappcontainerprofile), [атрибуты запуска процесса](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute), [Job Objects](https://learn.microsoft.com/windows/win32/procthread/job-objects), [файловые уведомления](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-readdirectorychangesw).
+## 6. Source code and build
+
+The client is written in C using native Win32 APIs. The build script (`build.sh`) runs on Linux and uses GCC, binutils, and Python 3 for object-file conversion. Python is not required on the end user's machine.
+
+| File | Responsibility |
+|---|---|
+| `appcontainer.h`, `ac_core.h` | AppContainer experiment, token verification, Job Object |
+| `listener.h`, `wfp_worker.h`, `ipc.h` | Network test setup, WFP, and helper communication |
+| `quarantine_win.h`, `live_policy.h`, format validators | Resource validation before delivery |
+| `cache_audit.h`, `cache_watch.h`, `retry_queue.h` | Cache audit, monitoring, and deferred reads |
+| `*_test.c` | Test suite |
+| `CHANGELOG.md`, `DESIGN-HISTORY.md` | Version history and technical design details (currently in Russian) |
+
+Microsoft documentation:
+
+- [AppContainer isolation](https://learn.microsoft.com/windows/win32/secauthz/appcontainer-isolation)
+- [Creating an AppContainer profile](https://learn.microsoft.com/windows/win32/api/userenv/nf-userenv-createappcontainerprofile)
+- [Process creation attributes](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute)
+- [Job Objects](https://learn.microsoft.com/windows/win32/procthread/job-objects)
+- [File change notifications](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-readdirectorychangesw)
