@@ -1,0 +1,62 @@
+#include <assert.h>
+#include <stdio.h>
+#include "wfp.h"
+int main(void){
+    U8 bytes[]={1,2,3,4};
+    Blob b={4,bytes};
+    Condition c[3];
+    Filter f;
+    zero(&f,sizeof(f));
+    conditions(c,&b,80);
+    f.layer=layer4;
+    f.sub=ownsub;
+    f.count=3;
+    f.cond=c;
+    f.action.type=BLOCK;
+    assert(matches(&f,&layer4,&b,80));
+    assert(!matches(&f,&layer6,&b,80));
+    f.layer=layer6;
+    assert(matches(&f,&layer6,&b,80));
+    c[1].value.v.u16=443;
+    assert(!matches(&f,&layer6,&b,80));
+    c[1].value.v.u16=80;
+    c[2].value.v.u8=17;
+    assert(!matches(&f,&layer6,&b,80));
+    c[2].value.v.u8=6;
+    c[0].match=1;
+    assert(!matches(&f,&layer6,&b,80));
+    c[0].match=0;
+    f.count=2;
+    assert(!matches(&f,&layer6,&b,80));
+    f.count=3;
+    f.flags=0x40;
+    assert(matches(&f,&layer6,&b,80));
+    f.flags=0x20;
+    assert(mismatch(&f,&layer6,&b,80)==BAD_FLAGS);
+    f.flags=1;
+    assert(!matches(&f,&layer6,&b,80));
+    f.flags=0;
+    f.action.type=0x1002;
+    assert(!matches(&f,&layer6,&b,80));
+    f.action.type=BLOCK;
+    U8 other[]={1,2,3,5};
+    Blob wrong={4,other};
+    assert(!matches(&f,&layer6,&wrong,80));
+    c[2]=c[1];
+    assert(!matches(&f,&layer6,&b,80));
+    conditions(c,&b,443);
+    f.layer=layer4;
+    assert(matches(&f,&layer4,&b,443));
+    assert(!matches(&f,&layer4,&b,80));
+    f.layer=layer6;
+    assert(matches(&f,&layer6,&b,443));
+    assert(!matches(&f,&layer4,&b,443));
+    conditions_proto(c,&b,443,17);
+    assert(mismatch_proto(&f,&layer6,&b,443,17)==0);
+    assert(mismatch_proto(&f,&layer6,&b,443,6)==BAD_PROTOCOL);
+    assert(mismatch_proto(&f,&layer6,&b,80,17)==BAD_PORT);
+    conditions_proto(c,&b,80,17);f.layer=layer4;
+    assert(mismatch_proto(&f,&layer4,&b,80,17)==0);
+    assert(mismatch_proto(&f,&layer6,&b,80,17)==BAD_LAYER);
+    puts("22/22 policy readback tests passed");
+}
