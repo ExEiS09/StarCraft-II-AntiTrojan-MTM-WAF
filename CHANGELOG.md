@@ -1,3 +1,128 @@
+## v0.46.1 Alpha — Presentation only
+
+- Mark first functional alpha following user compatibility tests; update mode labels, status messages, report heading and documentation.
+- Runtime policy, WFP rules, validators, cache monitor, safety limits and flow unchanged. Security validation remains pending.
+
+## v0.46 — Process lifetime and read-only WFP diagnostics
+
+- Confirm exited PID instead of treating a proven process exit as an unknown executable path; unresolved path still fails closed.
+- First stop reason and timestamp; path error stage and PID.
+- Optional bounded read-only existing WFP drop-event aggregation after verified rollback, no event-collection or policy changes.
+- All resource and preview policies unchanged. Windows integration pending.
+
+## v0.45 — Legacy DDS compatibility
+
+- Emerald City CE v0.44: two previews denied by format profile after other checks; actual format unknown.
+- Checked-only additional exact-length, block-aligned, mipless legacy DXT1/3/5 DDS profile; old DDS checks unchanged.
+- Per-preview detected format, dimensions, validation codes and numeric DDS fields; no body/ID logging.
+- Synthetic size-matched and malformed fixtures; Windows result pending.
+
+## v0.44 — Checked Previews (opt-in, experimental)
+
+- Strict No Previews retained as first/default option; optional checked preview mode for isolated compatibility tests.
+- Up to eight strict preview attempts with 4 MiB bound, existing HTTPS/length/hash/IOC/raw AMSI checks, narrow PNG/TGA/DDS profiles; unsupported preview formats fail closed.
+- In-session append-only digest/size ledger before send, cache-write rehash and stop on unknown/mismatched/unresolved preview writes. Not a sandbox or independent provenance allowlist.
+- Existing non-preview policy, WFP and limits unchanged. New local synthetic tests; Windows integration pending.
+
+## v0.43 — Preview absence experiment
+
+- v0.42: full map archive send followed immediately by preview denial; user error marker 10.172 s later.
+- Strict attributed SC2 preview requests receive local empty HTTP 404 with no-store; no CDN request. Other denials remain 403.
+- Separate successful local 404 counter and timeline outcome. No new resource permissions or changes to WFP.
+- 40/40 policy/send/image/reply checks passed. Windows compatibility unverified.
+
+## v0.42 — Lobby compatibility diagnostics
+
+- v0.41 tester: Sentinel Melee lobby failed after Downloading; 3 preview requests blocked without CDN, 32 complete permitted sends.
+- Ordered bounded timeline of the last 128 attributed SC2 proxy requests and optional user error timestamp.
+- No URL, resource ID, credentials or body logging; no changes to allowlist, WFP policy or time limits.
+- Timeline bounds and rollover tested; Windows integration pending.
+
+## v0.41 — Simplified interface
+
+- Native launcher with explicit Start filtering, Cache audit, Local self-test and Exit buttons.
+- Silent successful startup tests; one session window; close SC2 before rollback.
+- Single copyable report; no manual menu or history declarations, full-session aggregation instead.
+- Session interruption displayed in the main UI, including a critical alert. Network policy, 15-minute helper limit and resource limits unchanged.
+- v0.40 tester reported one successful Unranked match with zero CDN fetches. v0.41 Windows UI not yet runtime-tested.
+
+## v0.40 — No Previews, image guard
+
+- v0.39 Windows: match history loaded; 3/3 .s2gs transfers, 57,668 body bytes, no observed preview requests or writes.
+- Reject recognized image MIME before reading response bodies; reject recognized image signatures before delivery even with an allowed extension.
+- Separate MIME and image-signature rejection counters; no new allowed resource types.
+- Windows startup self-test of the production preview refusal branch, with no CDN fetch.
+- 31/31 policy and send tests; previous Linux suites passed. New Windows behavior remains untested. Signature checks are not complete format validation.
+
+## v0.39 — No Previews
+
+- New strict preview-denial path: no CDN request or game response body for .s2mv.
+- Five narrowly enumerated non-preview types may pass after complete bounded HTTPS fetch, SHA-256, known hash IOC, obvious signatures and raw AMSI. No inner-format validation; not a safe Arcade release.
+- Counts existing previews; stop on observed cache preview writes/creation/rename-in.
+- Removed live preview pin and single-history pin UI; removed remote preview diagnostic menu.
+- 20/20 new tests and all legacy Linux suites pass. Windows integration pending.
+
+## v0.38
+
+- Single-session, explicitly confirmed exact-digest .s2gs compatibility test; first request denied, retry revalidated, at most one complete delivery.
+- Raw and decoded AMSI, strict sampled profile and exact pin, no disk persistence or new blanket allowances.
+- 26 new native pin/send checks; Windows live result pending.
+
+## v0.37
+
+- Bounded typed-stream walker, no semantics or delivery permissions.
+- Standalone audit profiles up to 64 cached .s2gs files and reports only aggregate metadata.
+- Integrates the structural result in the optional post-session probe.
+
+## v0.36
+
+- Windows v0.35 identified one blocked .s2gs request in the match-history phase.
+- Optional isolated, bounded analysis after game closure; no delivery and no new network permissions.
+- Cache census and two experimental zlib offsets; 10/10 Linux checks.
+
+## v0.35
+
+- Separate main-menu and match-history SC2 proxy diagnostics, plus shutdown count.
+- Fixed-size metadata-only grouping by host category, method, resource extension and send outcome.
+- No new permitted requests or file types. All Linux suites passed; new diagnostic checks 10/10. Windows run pending.
+
+## v0.34
+
+- Windows v0.33: six local cases passed, WFP 4/4 install/rollback, observed .wows blocked; zero game-body delivery.
+- Read-only correlation of the first blocked .wows ID with inspected cache metadata and filenames.
+- Optional HEAD after SC2 closure and confirmed rollback; no response-body read, no game delivery, no policy expansion.
+- Correlation tests 10/10; native Windows diagnostic remains untested.
+
+## v0.33
+
+- AppContainer removed from the executable entry point; historical source kept.
+- Local pipeline: six harmless scenarios, shared buffered validator and counted real TCP delivery.
+- Live delivery restricted to the previously inspected TGA identifier and exact size; unpinned requests not fetched.
+- Counts actual successful send() bytes (header/body) and incomplete delivery, not application consumption.
+- Stop on observed established off-policy SC2 TCP, proxy accept failure or partial delivery.
+- New tests: 20/20 logic checks; Windows integration not verified.
+
+## v0.32.3
+
+- Таймаут loopback остаётся неподтверждённой сетевой изоляцией.
+- Чтение списка исключений AppContainer, контрольные TCP-подключения до/после и проверка очереди.
+- Отдельная офлайн-совместимость при выполнении дополнительных условий и согласии пользователя; контроль адаптеров до и во время запуска.
+- 76/76 локальных тестов; Windows ещё не проверена.
+
+## v0.32.2
+
+- Подтверждены в v0.32.1 на Windows запуск дочернего процесса и отказ доступа к контрольному файлу.
+- Отдельные пробы Winsock и создания сокета; неблокирующий connect и select 3 с с проверкой SO_ERROR.
+- Таймаут не считается подтверждением изоляции, ограничения не изменены.
+- Локальный тест логики: 63/63. Windows ещё предстоит проверить.
+
+## v0.32.1
+
+- Раздельные AppContainer-пробы: запуск/токен, контрольный файл, loopback.
+- Wait, exit code (только при подтверждённом завершении), Win32 и очистка каждой стадии.
+- Таймаут и нулевой exit code по-прежнему не допускают запуск SC2.
+- Логика допуска: 39/39. Нативный тест Windows не проведён.
+
 ## v0.32
 Новый отдельный офлайн-режим AppContainer: временный профиль, ноль capabilities, атомарное включение Job Object на Windows 10/11, проверка токена до ResumeThread, безвредный тест чтения и loopback, отдельная попытка прямого запуска SC2 после успеха. Политика сетевого стенда неизменна. 19 новых проверок логики, прежние регрессии прошли на Linux. Windows-интеграция ещё не испытана. README переработан.
 

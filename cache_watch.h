@@ -17,7 +17,7 @@ static U64 cw_read_bytes;
 static RetryQueue cw_queue;
 static U32 cw_deferred,cw_deferred_recovered,cw_last_winerror,cw_last_busy_code,cw_last_busy_kind,cw_busy_resource;
 static U32 cw_merged,cw_retried,cw_recovered,cw_gone,cw_busy,cw_other,cw_dirs,cw_reparse,cw_pending;
-static U8 cw_file[CA_META_CAP];
+static U8 cw_file[CAP];
 static U16 cw_path[1024];
 static int cw_append(U16*d,const U16*s){
     U32 a=length(d),b=length(s);
@@ -66,7 +66,14 @@ static enum WatchInspect cw_winerror(U32 e){
     return e==2||e==3?WI_GONE:e==32||e==33?WI_BUSY:WI_OTHER;
 }
 static int cw_event(const U16*rel,U32 action,void*ctx){
-    (void)action;CacheWatch*w=ctx;cw_events++;
+    CacheWatch*w=ctx;cw_events++;
+    if(__atomic_load_n(&np_watch_preview,__ATOMIC_ACQUIRE)&&suffix(rel,W(".s2mv"))){
+        if(action==1||action==3||action==5){
+            cache_preview_changed++;
+            U8 d[32];U32 n;
+            if(!checked_enabled||!cp_name_digest(rel,d)||!cp_find(&checked_ledger,d,&n)){cw_alerts++;return 1;}
+        }else if(checked_enabled)return 0;
+    }
     if(cw_events>100000)return 1;
     if(ioc_name(rel)){cw_alerts++;return 1;}
     if(suffix(rel,W(".s2ma")))cw_maps++;
@@ -101,8 +108,15 @@ static enum WatchInspect cw_inspect(const RetryItem*item){
     if(info.attr&0x410){result=WI_REPARSE;goto done;}
     U64 size=((U64)info.high<<32)|info.low;
     int meta=suffix(rel,W(".s2mh"))||suffix(rel,W(".s2ml"));
+    int preview=checked_enabled&&__atomic_load_n(&np_watch_preview,__ATOMIC_ACQUIRE)&&suffix(rel,W(".s2mv"));
+    U8 expected[32];U32 preview_size=0;
+    if(preview){
+        if(!cp_name_digest(rel,expected)||!cp_find(&checked_ledger,expected,&preview_size)){result=WI_ALERT;goto done;}
+        if(size!=preview_size){result=WI_BUSY;goto done;}
+    }
     U32 want=(size<128?(U32)size:128);
     if(meta||size==21504)want=size<CA_META_CAP?(U32)size:CA_META_CAP;
+    if(preview)want=preview_size;
     if(cw_read_bytes+want>CA_EXTRA_CAP){result=WI_LIMIT;goto done;}
     cw_read_bytes+=want;
     if(want&&!ReadFile(h,cw_file,want,&got,0)){result=cw_winerror(GetLastError());goto done;}
@@ -114,6 +128,10 @@ static enum WatchInspect cw_inspect(const RetryItem*item){
     CacheInfo after;
     if(!GetFileInformationByHandle(h,&after)){result=cw_winerror(GetLastError());goto done;}
     if(after.low!=info.low||after.high!=info.high||after.write[0]!=info.write[0]||after.write[1]!=info.write[1]){cw_last_busy_kind=3;cw_last_busy_code=0;result=WI_BUSY;goto done;}
+    if(preview){
+        if(!cp_cache_match(&checked_ledger,expected,cw_file,got,hash)){result=WI_ALERT;goto done;}
+        checked_cache_verified++;
+    }
     if(meta&&size>want)cw_partial++;
     result=WI_OK;
     done:CloseHandle(h);wipe(cw_file,got);
@@ -137,6 +155,7 @@ static int cw_process(U32 budget,int final){
             U32 was=e->deferred,is_resource=retry_resource(e->name);
             if(retry_busy(&cw_queue,e,GetTickCount64(),final)){if(!was&&e->deferred)cw_deferred++;continue;}
             cw_busy++;cw_unavailable++;if(is_resource)cw_busy_resource++;
+            if(checked_enabled&&suffix(e->name,W(".s2mv"))){cw_alerts++;return 0;}
             if(final)continue;
             return 0;
         }
@@ -144,7 +163,7 @@ static int cw_process(U32 budget,int final){
         if(final)retry_remove(&cw_queue,e);
         cw_unavailable++;
         if(r==WI_GONE)cw_gone++;
-        else {cw_other++;if(!final)return 0;}
+        else {cw_other++;if(checked_enabled&&suffix(e->name,W(".s2mv"))){cw_alerts++;return 0;}if(!final)return 0;}
     }
     return 1;
 }
@@ -171,7 +190,7 @@ static U32 cw_worker(void*unused){
     }
     cw_pending=cw_queue.count;
     SetEvent(stop_event);
-    MessageBoxW(0,cw_alerts?W("Тревога в кеше! Прокси остановлен. Закрой SC2 и лаунчер, затем заверши эксперимент. Ничего не удалено."):W("Монитор кеша потерял события, не смог прочитать оставшийся файл или достиг лимита. Прокси остановлен. Закрой SC2 и лаунчер, затем заверши эксперимент."),W("TheSep Guard"),0x41010);
+
     return 0;
 }
 static void cache_watch_stop(void){

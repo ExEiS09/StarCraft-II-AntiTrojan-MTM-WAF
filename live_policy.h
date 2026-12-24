@@ -19,4 +19,23 @@ static U32 live_deliver(enum LiveDecision v,int active,Channel*down,const U8*b,U
     if(v!=LIVE_ALLOW||!active||!down||!b||!n||n>CAP)return 0;
     return http_sink(b,n,down)?1:2;
 }
+typedef struct {U32 header,body,complete;} LiveReceipt;
+typedef int (*LiveActive)(void);
+static int live_write_counted(Channel*c,const U8*b,U32 n,U32*count,LiveActive active){
+    while(n){
+        if(!active||!active())return 0;
+        U32 chunk=n>16384?16384:n;
+        int w=c->send(c->ctx,b,chunk);
+        if(w<=0||(U32)w>chunk)return 0;
+        *count+=(U32)w;b+=w;n-=(U32)w;
+    }
+    return 1;
+}
+static U32 live_deliver_counted(enum LiveDecision v,Channel*c,const U8*b,U32 n,LiveActive active,LiveReceipt*r){
+    *r=(LiveReceipt){0};
+    if(v!=LIVE_ALLOW||!active||!active()||!c||!c->send||!b||!n||n>CAP)return 0;
+    U8 h[128];U32 size=response_header(h,n);
+    if(!live_write_counted(c,h,size,&r->header,active)||!live_write_counted(c,b,n,&r->body,active))return 2;
+    r->complete=1;return 1;
+}
 #endif

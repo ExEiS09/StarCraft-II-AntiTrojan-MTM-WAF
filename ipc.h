@@ -1,3 +1,7 @@
+#include "drop_win.h"
+extern HANDLE CreateFileMappingW(HANDLE,void*,U32,U32,U32,const U16*),OpenFileMappingW(U32,int,const U16*);
+extern void* MapViewOfFile(HANDLE,U32,U32,U32,U64);
+extern int UnmapViewOfFile(const void*);
 extern U32 GetCurrentProcessId(void);
 extern void SetLastError(U32);
 extern HANDLE GetCurrentProcess(void),OpenEventW(U32,int,const U16*);
@@ -24,7 +28,8 @@ typedef struct {U32 size,mask;
 } ShellInfo;
 _Static_assert(sizeof(ShellInfo)==112&&__builtin_offsetof(ShellInfo,process)==104,"SHELLEXECUTEINFO");
 extern int ShellExecuteExW(ShellInfo*);
-static HANDLE wfp_stop,wfp_ready;
+static HANDLE wfp_stop,wfp_ready,wfp_diag_map;
+static DropSummary* wfp_diag_view;
 static U16 own_path[1024];
 static int elevated(HANDLE h){HANDLE t=0;
     U32 val=0,ret=0;
@@ -56,7 +61,10 @@ static void eventname(U16*d,const U16*nonce,const U16*suffix){U32 at=0;
     append16(d,&at,nonce);
     append16(d,&at,suffix);
 }
-static void close_ipc(void){if(wfp_process)CloseHandle(wfp_process);
+static void close_ipc(void){if(wfp_diag_view)UnmapViewOfFile(wfp_diag_view);
+    if(wfp_diag_map)CloseHandle(wfp_diag_map);
+    wfp_diag_map=0;wfp_diag_view=0;
+    if(wfp_process)CloseHandle(wfp_process);
     if(wfp_stop)CloseHandle(wfp_stop);
     if(wfp_ready)CloseHandle(wfp_ready);
     wfp_process=wfp_stop=wfp_ready=0;
@@ -69,6 +77,7 @@ static int stop_wfp(void){
     if(WaitForSingleObject(wfp_process,15000)!=0||!GetExitCodeProcess(wfp_process,&wfp_result)){close_ipc();
         return 0;
     }
+    if(wfp_diag_view&&wfp_diag_view->magic==DROP_MAGIC&&wfp_diag_view->status<=DROP_LIMIT&&wfp_diag_view->used<=DROP_ROWS)drop_report=*wfp_diag_view;
     close_ipc();
     return wfp_result==0;
 }
@@ -90,6 +99,11 @@ static int start_wfp(void){
     SetLastError(0);
     wfp_stop=CreateEventW(0,1,0,name);
     if(!wfp_stop||GetLastError()==183)goto fail;
+    eventname(name,nonce,W("-netdiag"));
+    SetLastError(0);
+    wfp_diag_map=CreateFileMappingW((HANDLE)-1,0,4,0,sizeof(DropSummary),name);
+    if(wfp_diag_map&&GetLastError()!=183)wfp_diag_view=MapViewOfFile(wfp_diag_map,4,0,0,sizeof(DropSummary));
+    else if(wfp_diag_map){CloseHandle(wfp_diag_map);wfp_diag_map=0;}
     U32 v=GetCurrentProcessId(),n=0,at=0;
     do{pidstr[n++]=(U16)('0'+v%10);
         v/=10;
@@ -123,7 +137,9 @@ static U32 elevated_worker(const U16*pid_arg,const U16*nonce){
     if(!pid||!valid_nonce(nonce)||!ownpath()||elevated(GetCurrentProcess())!=1)return 10;
     HANDLE parent=OpenProcess(0x101000,0,pid),ready=0,stop=0,h=0;
     U64 ids[STRICT_MAX_FILTERS];
-    U32 rc=10;
+    U32 rc=10,outcome=0xffffffffu;
+    DropTime started={0},ended={0};
+    HANDLE diag=0;DropSummary*view=0;
     if(!parent)goto done;
     U16 parentpath[1024],name[80];
     U32 len=1024;
@@ -136,6 +152,9 @@ static U32 elevated_worker(const U16*pid_arg,const U16*nonce){
     eventname(name,nonce,W("-stop"));
     stop=OpenEventW(0x100000,0,name);
     if(!ready||!stop||WaitForSingleObject(stop,0)!=258)goto done;
+    eventname(name,nonce,W("-netdiag"));
+    diag=OpenFileMappingW(2,0,name);
+    if(diag)view=MapViewOfFile(diag,2,0,0,sizeof(DropSummary));
     if(!wfp_selftest()){wfp_fail(W("Самотест WFP не пройден."));
         rc=11;
         goto done;
@@ -150,15 +169,23 @@ static U32 elevated_worker(const U16*pid_arg,const U16*nonce){
         rc=13;
         goto done;
     }
+    GetSystemTimeAsFileTime(&started);
     if(!SetEvent(ready)){rc=14;
         goto cleanup;
     }
     HANDLE waits[2]={parent,stop};
-    U32 outcome=WaitForMultipleObjects(2,waits,0,900000);
+    outcome=WaitForMultipleObjects(2,waits,0,900000);
+    GetSystemTimeAsFileTime(&ended);
     rc=outcome<2?0:15;
     cleanup:if(!remove_verify(h,ids,profile_filters(PROFILE_LOCAL))){rc=16;
     }h=0;
-    done:if(stop)CloseHandle(stop);
+    if(!rc&&outcome==1&&view&&WaitForSingleObject(parent,0)==258){
+        DropSummary local;read_drops(&local,path,ids,profile_filters(PROFILE_LOCAL),started,ended);
+        *view=local;
+    }
+    done:if(view)UnmapViewOfFile(view);
+    if(diag)CloseHandle(diag);
+    if(stop)CloseHandle(stop);
     if(ready)CloseHandle(ready);
     if(parent)CloseHandle(parent);
     return rc;

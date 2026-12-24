@@ -19,7 +19,43 @@ static HANDLE ca_console;
 static U32 ca_console_owned,ca_png_samples,ca_png_valid,ca_png_icc,ca_dds_samples,ca_dds_valid;
 static U32 ca_files,ca_roots,ca_missing,ca_errors,ca_skips,ca_limits,ca_flags[5],ca_alerts,ca_wows,ca_wows_nonempty,ca_wows_min,ca_wows_max,ca_wows_sign[4],ca_ref,ca_ref_partial,ca_hashes;
 static U64 ca_extra;
-static U32 ca_post;
+static U32 ca_post,ca_summary_enabled,ca_summary_tried,ca_summary_hash,ca_summary_zlib,ca_summary_shapes[GS_REASON_COUNT],ca_summary_skipped,ca_summary_nodes,ca_summary_depth,ca_summary_roots,ca_summary_tags,ca_summary_blob,ca_summary_header_mask;
+static U8 ca_summary_header[16];
+static void ca_summary_inspect(const U16*name,const U8*b,U32 n){
+    if(length(name)!=69||!suffix(name,W(".s2gs")))return;
+    U8 expected[32],actual[32];
+    for(U32 j=0;j<32;j++){
+        U16 a=name[j*2],z=name[j*2+1];
+        if(a>127||z>127||!hexlower((U8)a)||!hexlower((U8)z))return;
+        expected[j]=(U8)((hexval((char)a)<<4)|hexval((char)z));
+    }
+    int ok=hash(b,n,actual)&&bytes_eq(expected,actual,32)&&!ioc_digest(actual);
+    wipe(expected,32);wipe(actual,32);if(!ok)return;
+    ca_summary_hash++;
+    SummaryProbe p=summary_probe(b,n);
+    if(p.result[1]!=R_MATCH)return;
+    if(!ca_summary_zlib){ca_summary_header_mask=65535;for(U32 j=0;j<16;j++)ca_summary_header[j]=b[j];}
+    else for(U32 j=0;j<16;j++)if(ca_summary_header[j]!=b[j])ca_summary_header_mask&=~(1u<<j);
+    ca_summary_zlib++;
+    if(p.shape.result<GS_REASON_COUNT)ca_summary_shapes[p.shape.result]++;
+    if(p.shape.nodes>ca_summary_nodes)ca_summary_nodes=p.shape.nodes;
+    if(p.shape.depth>ca_summary_depth)ca_summary_depth=p.shape.depth;
+    if(p.shape.roots>ca_summary_roots)ca_summary_roots=p.shape.roots;
+    if(p.shape.blob_max>ca_summary_blob)ca_summary_blob=p.shape.blob_max;
+    ca_summary_tags|=p.shape.tags;
+}
+static void ca_summary_report(void){
+    add(W("\r\n\r\nGame Summary — локальный профиль"));
+    add(W("\r\nФайлов / образцов / не взято: "));num(summary_cache_count);add(W(" / "));num(ca_summary_tried);add(W(" / "));num(ca_summary_skipped);
+    add(W("\r\nХеш = ID, без известного IOC / zlib +16 OK: "));num(ca_summary_hash);add(W(" / "));num(ca_summary_zlib);
+    add(W("\r\nОбход OK / обрыв / тег / число / лимит / пусто: "));
+    for(U32 j=GS_OK;j<GS_REASON_COUNT;j++){if(j>GS_OK)add(W(" / "));num(ca_summary_shapes[j]);}
+    add(W("\r\nМакс. корней / узлов / глубина: "));num(ca_summary_roots);add(W(" / "));num(ca_summary_nodes);add(W(" / "));num(ca_summary_depth);
+    add(W("\r\nМаска тегов / max blob: "));num(ca_summary_tags);add(W(" / "));num(ca_summary_blob);
+    add(W("\r\nПостоянные позиции заголовка (маска): "));num(ca_summary_header_mask);
+    add(W("\r\nЗначения полей не выводятся, смысл не проверен. Игра не запущена."));
+    wipe(ca_summary_header,sizeof(ca_summary_header));
+}
 static U8 ca_icc_base[ICC_CAP];
 static U32 ca_icc_base_n,ca_icc_results[ICC_REASON_COUNT],ca_dds_results[DDS_REASON_COUNT];
 static U32 ca_dds_first[7];
@@ -76,6 +112,9 @@ static void ca_file(const CacheFind*f){
     ca_files++;if(ca_files%1000==0)ca_progress();
     U64 size=((U64)f->high<<32)|f->low;
     U32 flags=cache_header_flags(f->name,size,cache_buf,0);
+    if(suffix(f->name,W(".s2mv"))){if(ca_post)cache_preview_after++;else cache_preview_before++;}
+    int gs=suffix(f->name,W(".s2gs"));
+    if(gs)summary_cache_count++;
     int wows=suffix(f->name,W(".wows"));
     int meta=suffix(f->name,W(".s2mh"))||suffix(f->name,W(".s2ml"));
     if(wows)ca_wows++;
@@ -93,7 +132,7 @@ static void ca_file(const CacheFind*f){
         else ca_extra+=want;
     }
     if(!ReadFile(h,cache_buf,want,&got,0)||got!=want){ca_errors++;CloseHandle(h);ca_record(flags);return;}
-    if(!ca_post&&suffix(f->name,W(".s2mv"))&&size<=CAP&&got>=4&&size>=got){
+    if(ca_summary_enabled&&!ca_post&&suffix(f->name,W(".s2mv"))&&size<=CAP&&got>=4&&size>=got){
         int png=cache_buf[0]==137&&cache_buf[1]=='P'&&cache_buf[2]=='N'&&cache_buf[3]=='G';
         int dds=bytes_eq(cache_buf,(const U8*)"DDS ",4);
         if(((png&&ca_png_samples<CA_SAMPLE_LIMIT)||(dds&&ca_dds_samples<CA_SAMPLE_LIMIT))&&ca_extra+size-got<=CA_EXTRA_CAP){
@@ -125,9 +164,18 @@ static void ca_file(const CacheFind*f){
             }else ca_errors++;
         }
     }
+    if(gs&&ca_summary_enabled&&!ca_post){
+        if(ca_summary_tried<64&&size<=CAP&&size>=got&&ca_extra+size-got<=CA_EXTRA_CAP){
+            U32 rest=(U32)size-got,extra=0;ca_summary_tried++;ca_extra+=rest;
+            if(!rest||(ReadFile(h,cache_buf+got,rest,&extra,0)&&extra==rest))ca_summary_inspect(f->name,cache_buf,(U32)size);
+            else ca_errors++;
+        }else ca_summary_skipped++;
+    }
     CloseHandle(h);
+    if(gs){if(summary_zheader(cache_buf,got,0))summary_cache_z0++;if(summary_zheader(cache_buf,got,16))summary_cache_z16++;}
     flags|=cache_header_flags(f->name,size,cache_buf,got);
-    if(meta){ca_ref++;if(got!=size)ca_ref_partial++;if(cache_ref_ioc(cache_buf,got))flags|=CACHE_IOC_BODY;}
+    if(meta){ca_ref++;if(got!=size)ca_ref_partial++;if(cache_ref_ioc(cache_buf,got))flags|=CACHE_IOC_BODY;
+    }
     if(size==21504&&got==size){
         U8 digest[32];if(hash(cache_buf,got,digest)){ca_hashes++;if(ioc_digest(digest))flags|=CACHE_IOC_BODY;}else ca_errors++;
         wipe(digest,32);
@@ -174,9 +222,9 @@ static void ca_root(const U16*var){
 static void ca_line(const U16*label,U32 n){add(label);num(n);add(W("\r\n"));}
 static int cache_scan(const U16*title,int launch){
     if(!game_closed()){MessageBoxW(0,W("Закройте SC2 перед проверкой кеша."),title,0x10);return 0;}
-    if(!launch&&MessageBoxW(0,W("Аудит кеша и до 4 контрольных выдач DDS через локальный TCP (не игре). Ничего не удаляем и не запускаем. AMSI может обратиться к облаку. Закройте также Battle.net."),title,0x24)!=6)return 0;
+    ca_summary_enabled=!launch;
     ca_tcp_ok=tcp_receipt_selftest(&receipt,hash);
-    ca_test_enabled=ca_tcp_ok;ca_test_scan=start_amsi()&&scan_amsi(png_fixture,sizeof(png_fixture));
+    ca_test_enabled=ca_tcp_ok&&!launch;ca_test_scan=start_amsi()&&scan_amsi(png_fixture,sizeof(png_fixture));
     ca_console_owned=AllocConsole()!=0;
     if(ca_console_owned){ca_console=GetStdHandle((U32)-11);ca_progress();}
     U64 start=GetTickCount64();
@@ -188,7 +236,7 @@ static int cache_scan(const U16*title,int launch){
     int ok=cache_gate_ok(ca_roots,ca_alerts,ca_errors,ca_skips,ca_limits,ca_ref_partial);
     ok=ok&&ca_tcp_ok&&ca_test_scan&&!ca_test_fail;
     if(launch&&ok)return 1;
-    pos=0;msg[0]=0;add(launch?W("Запуск отменён: аудит не пройден.\r\n"):W("Ну-с, кеш.\r\n"));
+    pos=0;msg[0]=0;add(launch?W("Запуск отменён: аудит не пройден.\r\n"):W("Аудит кеша — локальная диагностика.\r\n"));
     ca_line(W("Каталогов: "),ca_roots);ca_line(W("Файлов: "),ca_files);
     ca_line(W("Файлов с признаками для проверки: "),ca_alerts);
     ca_line(W("IOC в имени: "),ca_flags[0]);ca_line(W("MZ / ELF / CAB: "),ca_flags[1]);ca_line(W("Превью больше 4 МиБ: "),ca_flags[2]);ca_line(W("Необычный заголовок превью: "),ca_flags[3]);ca_line(W("IOC в содержимом: "),ca_flags[4]);
@@ -202,12 +250,16 @@ static int cache_scan(const U16*title,int launch){
     add(W("DDS — причины отказа (заголовок / флаги / размер / формат / резерв / mip / длина): "));
     for(U32 i=1;i<DDS_REASON_COUNT;i++){if(i>1)add(W(" / "));num(ca_dds_results[i]);}add(W("\r\n"));
     if(ca_dds_samples){add(W("Первый DDS W/H/flags/FourCC/pitch/mips/caps: "));for(U32 i=0;i<7;i++){if(i)add(W(" / "));num(ca_dds_first[i]);}add(W("\r\n"));}
+    ca_line(W(".s2mv уже в кеше: "),cache_preview_before);
+    ca_line(W(".s2gs всего: "),summary_cache_count);
+    add(W("Возможный zlib +0 / +16: "));num(summary_cache_z0);add(W(" / "));num(summary_cache_z16);add(W("\r\n"));
     ca_line(W(".wows всего: "),ca_wows);ca_line(W(".wows непустых: "),ca_wows_nonempty);
     if(ca_wows_nonempty){add(W("Размеры .wows, min/max: "));num(ca_wows_min);add(W(" / "));num(ca_wows_max);add(W("\r\nПризнаки: прочее / MPQ / MZ / JSON-подобный: "));for(U32 i=0;i<4;i++){if(i)add(W(" / "));num(ca_wows_sign[i]);}add(W("\r\n"));}
     ca_line(W("Ошибки: "),ca_errors);ca_line(W("Пропуски: "),ca_skips);ca_line(W("Лимиты: "),ca_limits);ca_line(W("Пути отсутствуют: "),ca_missing);
     ca_line(W("Секунд: "),(U32)((GetTickCount64()-start)/1000));
     add(W("Это не полное антивирусное сканирование и не гарантия безопасного кеша."));
-    MessageBoxW(0,msg,title,ok?0x40:0x30);
+    if(!launch)ca_summary_report();
+    if(ui_open(3,msg)<0)MessageBoxW(0,msg,title,ok?0x40:0x30);
     return ok;
 }
 static void cache_audit(const U16*title){(void)cache_scan(title,0);}
@@ -221,11 +273,12 @@ static void cache_postflight(void){
     ca_post=1;
     ca_files=ca_roots=ca_missing=ca_errors=ca_skips=ca_limits=ca_alerts=ca_ref=ca_ref_partial=ca_hashes=0;
     ca_wows=ca_wows_nonempty=ca_wows_min=ca_wows_max=0;ca_extra=0;
+    summary_cache_count=summary_cache_z0=summary_cache_z16=0;
     for(U32 i=0;i<5;i++)ca_flags[i]=0;
     for(U32 i=0;i<4;i++)ca_wows_sign[i]=0;
     ca_root(W("ProgramData"));ca_root(W("LOCALAPPDATA"));
     wipe(cache_buf,sizeof(cache_buf));
-    post_done=1;post_roots=ca_roots;post_files=ca_files;post_alerts=ca_alerts;post_errors=ca_errors;
+    cache_preview_post_valid=1;post_done=1;post_roots=ca_roots;post_files=ca_files;post_alerts=ca_alerts;post_errors=ca_errors;
     post_gaps=ca_skips+ca_limits+ca_ref_partial+(ca_roots!=expected_roots);
     post_ok=ca_roots==expected_roots&&cache_gate_ok(ca_roots,ca_alerts,ca_errors,ca_skips,ca_limits,ca_ref_partial);
     ca_post=0;

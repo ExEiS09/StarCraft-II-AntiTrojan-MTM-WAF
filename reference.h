@@ -43,7 +43,7 @@ static void reference_mode(const U16*title){
         receipt.used=0;
         LazyReceipt tcp={.out=&receipt};
         Channel down={0,lazy_receipt_send,&tcp};
-        quarantine_run(&can,&down,receipt_active);
+        quarantine_run(&can,&down,receipt_active,ref_size[i]);
         int closed=lazy_receipt_close(&tcp);
         int verified=closed&&q_delivery==1&&receipt_verify(&receipt,can.digest,ref_size[i],hash);
         U32 emitted=receipt.used;
@@ -102,4 +102,35 @@ static void reference_mode(const U16*title){
     raster_enabled=0;
     add(W("\r\nПередано игре: 0 байт. Буфер очищен."));
     MessageBoxW(0,msg,title,0x40);
+}
+
+static int local_release_active(void){return game_closed();}
+static int local_release_stopped(void){return 0;}
+static int local_pipeline(const U16*title,int report){
+    if(!game_closed()){MessageBoxW(0,W("Закройте SC2 перед сквозным тестом."),title,0x10);return 0;}
+    U32 passed=0,failed=0;
+    for(U32 i=0;i<6;i++){
+        if(!game_closed()){failed++;break;}
+        const U8*b=i==1?tga_fixture:png_fixture;
+        U32 n=i==1?sizeof(tga_fixture):sizeof(png_fixture);
+        if(i==3)n-=1;
+        Candidate c={0};U8 real[32],rq[REQ_MAX];
+        if(!hash(b,n,real)){failed++;break;}
+        U8 d[32];for(U32 j=0;j<32;j++)d[j]=real[j];
+        if(i==2)d[0]^=1;
+        U32 rn=request_fixture(rq,d);
+        if(i==4)rq[sizeof("GET http://" HOST "/")-1+64+4]='a';
+        if(!candidate(rq,rn,&c)){failed++;break;}
+        receipt.used=0;LazyReceipt tcp={.out=&receipt};Channel down={0,lazy_receipt_send,&tcp};
+        quarantine_local(&c,b,n,&down,i==5?local_release_stopped:local_release_active);
+        int closed=lazy_receipt_close(&tcp);
+        enum LiveDecision expected=i<=1?LIVE_ALLOW:i==2?LIVE_DENY_HASH:i==3?LIVE_DENY_FORMAT:i==4?LIVE_DENY_EXTENSION:LIVE_DENY_STOP;
+        int ok=closed&&q_decision==expected&&(i<=1?(q_delivery==1&&q_receipt.complete&&q_receipt.body==n&&receipt_verify(&receipt,real,n,hash)):(q_delivery==0&&!q_receipt.header&&!q_receipt.body&&!receipt.used));
+        if(ok)passed++;else failed++;
+        if(report){add(i==0?W("\r\nPNG"):i==1?W("\r\nTGA"):i==2?W("\r\nХеш не совпадает"):i==3?W("\r\nУсечённый PNG"):i==4?W("\r\nДругой тип"):W("\r\nСтоп до выдачи"));
+            add(ok?W(": OK"):W(": отказ"));add(W("; вердикт/байт тела: "));num(q_decision);add(W("/"));num(q_receipt.body);if(!ok){add(W("; стадия/AMSI/хеш/структура "));num(q_stage);add(W("/"));num(q_amsi);add(W("/"));num(q_hash);add(W("/"));num(q_structure);}}
+        wipe(&receipt,sizeof(receipt));wipe(&c,sizeof(c));wipe(real,32);wipe(d,32);wipe(rq,sizeof(rq));
+    }
+    if(report){add(W("\r\nИтог: "));num(passed);add(W("/6; ошибок: "));num(failed);add(W("\r\nИгра не запускалась. Получатель — локальный тестовый сокет."));MessageBoxW(0,msg,title,passed==6&&!failed?0x40:0x10);}
+    return passed==6&&!failed;
 }
