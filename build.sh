@@ -25,5 +25,5 @@ make_import WS2_32 WSAStartup WSACleanup socket accept bind listen connect getso
 make_import BCRYPT BCryptOpenAlgorithmProvider BCryptCreateHash BCryptHashData BCryptFinishHash BCryptDestroyHash BCryptCloseAlgorithmProvider BCryptGenRandom
 gcc -c -Os -mabi=ms -fshort-wchar -ffreestanding -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables -fno-ident -fno-pic -mcmodel=large -Wall -Wextra -Wno-unused-function main.c -o build/main.o
 python3 elf_to_coff.py build/main.o build/main-win.o
-ld -mi386pep --subsystem windows --entry entry --dynamicbase --nxcompat --high-entropy-va -o TheSepGuard-v0.46.1-Alpha-RU.exe build/main-win.o build/libKERNEL32.a build/libUSER32.a build/libGDI32.a build/libBCRYPT.a build/libWS2_32.a build/libWINHTTP.a build/libIPHLPAPI.a build/libADVAPI32.a build/libSHELL32.a build/libOLE32.a build/libUSERENV.a build/libFWPUCLNT.a
-file TheSepGuard-v0.46.1-Alpha-RU.exe
+ld -mi386pep --subsystem windows --entry entry --dynamicbase --nxcompat --high-entropy-va -o TheSepGuard-v0.46.3-Alpha-RU.exe build/main-win.o build/libKERNEL32.a build/libUSER32.a build/libGDI32.a build/libBCRYPT.a build/libWS2_32.a build/libWINHTTP.a build/libIPHLPAPI.a build/libADVAPI32.a build/libSHELL32.a build/libOLE32.a build/libUSERENV.a build/libFWPUCLNT.a
+file TheSepGuard-v0.46.3-Alpha-RU.exe

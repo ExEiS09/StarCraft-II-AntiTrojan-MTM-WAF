@@ -1,3 +1,15 @@
+## v0.46.3 Alpha — Ranked endpoint diagnostics
+
+- 78-minute v0.46.2 session completed; Ranked disconnected on match found.
+- Second bounded read-only WFP query for exact SC2 application and remote port 3724, own filter IDs only. Report external destinations and counts, no local addresses or payload.
+- No new network permissions; endpoint ownership and protocol purpose remain unverified.
+
+## v0.46.2 Alpha — Session lifetime
+
+- Removed fixed 15-minute helper lifetime; wait for parent exit or stop event instead.
+- Preserve verified rollback on unexpected wait failure and report duration and resource budgets.
+- All resource and network filtering unchanged. Long Windows testing pending.
+
 ## v0.46.1 Alpha — Presentation only
 
 - Mark first functional alpha following user compatibility tests; update mode labels, status messages, report heading and documentation.

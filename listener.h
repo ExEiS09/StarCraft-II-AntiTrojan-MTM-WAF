@@ -431,6 +431,7 @@ static void isolated_mode(const U16*title){
     stop_event=CreateEventW(0,1,0,0);
     HANDLE t=0,s=0;
     int wfp_started=0,rollback=0,session_interrupted=0,launcher_started=0;
+    U32 elapsed_ms=0;
     if(!stop_event||!start_listener()){MessageBoxW(0,W("Локальный порт недоступен. Battle.net не запущен."),title,0x10);
         goto done;
     }
@@ -467,6 +468,7 @@ static void isolated_mode(const U16*title){
     }
     session_interrupted=!live_active();
     done:
+    elapsed_ms=session_ms();
     if(stop_event)SetEvent(stop_event);
     cache_watch_stop();
     if(t){if(WaitForSingleObject(t,45000)!=0)ExitProcess(2);
@@ -484,9 +486,10 @@ static void isolated_mode(const U16*title){
     if(t&&s){
         cache_postflight();
         pos=0;msg[0]=0;
-        add(W("TheSep Guard v0.46.1 Alpha\r\n"));
+        add(W("TheSep Guard v0.46.3 Alpha\r\n"));
         add(checked_enabled?W("Checked Previews — отчёт сеанса"):W("No Previews — отчёт сеанса"));
         add(W("\r\nСостояние до завершения: "));add(!launcher_started?W("Battle.net не запущен"):session_interrupted?W("прокси или WFP остановился до завершения"):W("завершено пользователем"));
+        add(W("\r\nДлительность сеанса (мс, до начала завершения): "));num(elapsed_ms);
         add(W("\r\nWFP старт / откат: "));num(wfp_started?profile_filters(PROFILE_LOCAL):0);add(W(" / "));num(rollback?profile_filters(PROFILE_LOCAL):0);
         add(W("; код / потеря helper: "));num(wfp_result);add(W(" / "));num(filter_lost);
         add(W("\r\nПуть SC2 OK / другой / неизвестно: "));num(path_ok);add(W(" / "));num(path_bad);add(W(" / "));num(path_unknown);
@@ -503,6 +506,7 @@ static void isolated_mode(const U16*title){
         const U16*kind_names[]={W("прочее"),W(".s2mv"),W(".s2gs"),W(".s2ma"),W(".s2mh"),W(".s2ml"),W(".s2md")};
         add(W("\r\nРесурс: запросы / полные отправки"));
         for(U32 k=NP_PREVIEW;k<NP_KINDS;k++){add(W("\r\n"));add(kind_names[k]);add(W(": "));num(np_requested[k]);add(W(" / "));num(np_sent[k]);}
+        add(W("\r\nЛимиты за сеанс (превью / CDN / байт): "));num(checked_attempts);add(W("/"));num(CP_MAX);add(W(" / "));num(np_attempts);add(W("/64 / "));num(np_received);add(W("/"));num(NP_TOTAL_CAP);
         add(W("\r\nCDN попыток / байт принято / байт тела send(): "));num(np_attempts);add(W(" / "));num(np_received);add(W(" / "));num(np_sent_body);
         add(W("\r\nНеполных отправок: "));num(np_partial);
         add(W("\r\nОтказы (загрузка / хеш / IOC / AMSI / исп. сигнатура / стоп / лимит / MIME / картинка или профиль превью): "));
@@ -522,6 +526,19 @@ static void isolated_mode(const U16*title){
         add(W("; просмотрено / совпало / вне таблицы: "));num(drop_report.scanned);add(W(" / "));num(drop_report.matched);add(W(" / "));num(drop_report.overflow);
         for(U32 j=0;j<drop_report.used&&j<DROP_ROWS;j++){DropRow*r=drop_report.rows+j;add(W("\r\nПротокол/порт/наш фильтр/число/мс от WFP установки (первый-последний): "));num(r->proto);add(W("/"));num(r->port);add(W("/"));num(r->own);add(W("/"));num(r->count);add(W("/"));num(r->first);add(W("-"));num(r->last);}
         add(W("\r\n0 событий не доказывает отсутствие блокировок; сбор не включается автоматически. Время WFP отсчитывается от установки фильтров, а не от worker."));
+        RankSummary*rank=&drop_report.ranked;
+        add(W("\r\n\r\nRanked 3724 — адреса назначения заблокированных соединений (только наш фильтр): "));
+        add(dropstate[rank->status<=DROP_LIMIT?rank->status:0]);add(W("; код "));num(rank->error);
+        add(W("\r\nПросмотрено / совпало / непубличный / без адреса / вне таблицы: "));num(rank->scanned);add(W(" / "));num(rank->matched);add(W(" / "));num(rank->not_external);add(W(" / "));num(rank->missing);add(W(" / "));num(rank->overflow);
+        for(U32 j=0;j<rank->used&&j<RANK_ROWS;j++){
+            RankRow*r=rank->rows+j;add(W("\r\n"));add(r->proto==6?W("TCP "):W("UDP "));
+            if(r->family==4){for(int n=24;n>=0;n-=8){num((r->addr[0]>>n)&255);if(n)add(W("."));}}
+            else if(r->family==6){const U8*b=(const U8*)r->addr;for(U32 n=0;n<16;n+=2){U32 v=((U32)b[n]<<8)|b[n+1];for(int k=12;k>=0;k-=4){U32 h=(v>>k)&15;U16 a[]={(U16)(h<10?'0'+h:'a'+h-10),0};add(a);}if(n<14)add(W(":"));}}
+            else add(W("?"));
+            add(W(" / событий "));num(r->count);add(W(" / мс "));num(r->first);add(W("-"));num(r->last);
+        }
+        add(W("\r\nАдреса не являются подтверждённым списком серверов. Правила WFP не расширены; локальные адреса и тела не записываются."));
+
         history_report();
         if(ui_open(3,msg)<0)MessageBoxW(0,msg,title,0x40);
         wipe(&captured,sizeof(captured));

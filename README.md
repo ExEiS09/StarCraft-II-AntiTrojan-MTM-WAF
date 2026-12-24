@@ -1,4 +1,4 @@
-# TheSep Guard v0.46.1 Alpha
+# TheSep Guard v0.46.3 Alpha
 
 Functional alpha of the Windows resource filter and cache monitor for StarCraft II. Independent project; not a Blizzard product, antivirus, sandbox, or verified security patch.
 
@@ -47,10 +47,10 @@ Limits: 4 MiB per metadata/summary resource, 64 MiB per map archive, 64 attempts
 
 Test only on a dedicated isolated machine without personal accounts or access to the home network; keep Windows security enabled. Close SC2 and Battle.net first.
 
-1. Run Guard as a normal user; select **No Previews — строгий запрет** for the strict mode or explicitly select **Checked Previews — эксперимент** for the higher-risk lab mode. Approve only the WFP helper elevation.
+1. Run Guard as a normal user; select **No Previews — без загрузки превью** for the strict mode or explicitly select **Checked Previews — с проверкой превью** for the higher-risk lab mode. Approve only the WFP helper elevation.
 2. Wait for automatic preflight and launcher startup. Start SC2 from Battle.net. The session window reports whether the proxy and helper are active; it is not a sandbox status indicator.
-3. On the isolated test machine, test ordinary ladder compatibility, within the existing 15-minute helper limit. Do not open public Arcade.
-4. Close SC2 and Battle.net, then select **End session and show report** (Завершить сеанс и показать отчёт). Closing the session window also requests completion; Guard waits for SC2 to exit before normal rollback. If the helper expires or stops, close the game immediately.
+3. On the isolated test machine, test ordinary ladder compatibility, without a wall-clock session limit, subject to the resource limits. Do not open public Arcade.
+4. Close SC2 and Battle.net, then select **End session and show report** (Завершить сеанс и показать отчёт). Closing the session window also requests completion; Guard waits for SC2 to exit before normal rollback. If the helper stops unexpectedly, close the game immediately.
 5. Copy the consolidated report if needed. No manual menu/history assertions are collected. The report aggregates observed SC2 proxy requests across the entire session; it does not prove successful game features. If helper or rollback fails, close SC2 and reboot the test PC.
 
 **Cache audit** (Аудит кеша) runs read-only local diagnostics, including bounded samples. **Local self-test** (Локальный самотест) runs local fixture tests. Existing previews are not deleted. Successful startup self-tests are silent; errors are still reported.
@@ -89,3 +89,11 @@ Emerald City CE v0.44: two preview bodies (260,224 and 65,664 bytes) passed down
 ## v0.46 — Gemgarden diagnostics
 
 Gemgarden session: 2/2 DDS previews and 1/1 map archive fully sent; two cache hashes matched. One unknown SC2 process path was observed and the session stopped, but the ordering versus the game error was not established. A process that disappears between snapshot and query is now distinguished only with a confirmed exit or a successful fresh snapshot without that PID after a specific not-found error. Other unknown or changed paths still terminate the session. The first stop reason and timestamp are logged. The elevated helper optionally reads existing classification-drop events after confirmed rollback, scoped to the exact SC2 application and session time interval, with bounded aggregation by protocol, remote port and own filter ID match. Does not enable collection, change rules, log IPs, or grant new permissions. Existing events may be unavailable or incomplete; zero does not establish absence of blocked connections. Windows integration remains untested.
+
+## v0.46.2 — session lifetime
+
+The v0.46.1 extended test ended at 900,203 ms with helper code 15: the old fixed 15-minute wait expired. Code 15 was distinct from failed rollback (16), although the old parent report marked it unconfirmed. The helper now waits indefinitely for the verified parent process to exit or its stop event to be signalled. Normal termination still waits for SC2 to close. Unexpected wait failure is reported; verified removal is distinguished from failure to verify. If the parent dies, filters are removed, so close SC2 immediately if Guard disappears. All network/resource rules and safety budgets (8 checked preview attempts, 64 CDN attempts, 256 MiB read per session) are unchanged. A session duration and budget counters are now shown. Long Windows tests are pending.
+
+## v0.46.3 — Ranked endpoint diagnostics
+
+In v0.46.2 the 78-minute session ended normally, but Ranked disconnected when a match was found. The existing WFP log showed 10 UDP and 2 TCP drops for destination port 3724. Historical Blizzard guidance lists 3724 for SC2; this correlation does not establish cause or server identity. The helper now makes a second bounded read-only query of existing events for exact SC2 application and remote port 3724, reporting only drops attributed to this session’s own filters and externally scoped destination addresses. Local addresses and packet bodies are not recorded. Entries are unverified counterparties, not a trusted server list. No new traffic permissions or other policy changes. Windows integration pending.

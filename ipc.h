@@ -1,4 +1,5 @@
 #include "drop_win.h"
+#include "helper_lifetime.h"
 extern HANDLE CreateFileMappingW(HANDLE,void*,U32,U32,U32,const U16*),OpenFileMappingW(U32,int,const U16*);
 extern void* MapViewOfFile(HANDLE,U32,U32,U32,U64);
 extern int UnmapViewOfFile(const void*);
@@ -77,9 +78,9 @@ static int stop_wfp(void){
     if(WaitForSingleObject(wfp_process,15000)!=0||!GetExitCodeProcess(wfp_process,&wfp_result)){close_ipc();
         return 0;
     }
-    if(wfp_diag_view&&wfp_diag_view->magic==DROP_MAGIC&&wfp_diag_view->status<=DROP_LIMIT&&wfp_diag_view->used<=DROP_ROWS)drop_report=*wfp_diag_view;
+    if(wfp_diag_view&&wfp_diag_view->magic==DROP_MAGIC&&wfp_diag_view->status<=DROP_LIMIT&&wfp_diag_view->used<=DROP_ROWS&&wfp_diag_view->ranked.used<=RANK_ROWS&&wfp_diag_view->ranked.status<=DROP_LIMIT)drop_report=*wfp_diag_view;
     close_ipc();
-    return wfp_result==0;
+    return helper_rollback_confirmed(wfp_result);
 }
 static int start_wfp(void){
     wfp_result=0xffffffffu;
@@ -173,10 +174,9 @@ static U32 elevated_worker(const U16*pid_arg,const U16*nonce){
     if(!SetEvent(ready)){rc=14;
         goto cleanup;
     }
-    HANDLE waits[2]={parent,stop};
-    outcome=WaitForMultipleObjects(2,waits,0,900000);
+    outcome=helper_wait_end(WaitForMultipleObjects,parent,stop);
     GetSystemTimeAsFileTime(&ended);
-    rc=outcome<2?0:15;
+    rc=helper_wait_result(outcome);
     cleanup:if(!remove_verify(h,ids,profile_filters(PROFILE_LOCAL))){rc=16;
     }h=0;
     if(!rc&&outcome==1&&view&&WaitForSingleObject(parent,0)==258){

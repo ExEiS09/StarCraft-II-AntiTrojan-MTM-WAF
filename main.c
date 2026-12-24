@@ -56,7 +56,7 @@ void entry(void){
     }
     LocalFree(argv);
     if(argc!=1)ExitProcess(10);
-    const U16*title=W("TheSep Guard v0.46.1 Alpha");
+    const U16*title=W("TheSep Guard v0.46.3 Alpha");
     int vm=ui_open(1,0);
     if(vm<=0||vm==4){if(vm<0)MessageBoxW(0,W("Не удалось открыть окно Guard."),title,0x10);ExitProcess(0);}
     if(BCryptOpenAlgorithmProvider(&provider,W("SHA256"),0,0)!=0||!provider){MessageBoxW(0,W("Ошибка открытия SHA-256. Самотест прерван."),title,0x10);

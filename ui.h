@@ -60,16 +60,16 @@ static int ui_open(int kind,const U16 *report){
     ui_kind=kind;ui_result=0;ui_done=0;ui_pending=0;ui_alerted=0;ui_alert_busy=0;ui_report_text=report;
     if(!ui_inst){
         ui_inst=GetModuleHandleW(0);
-        UiClass c={0};c.proc=ui_proc;c.inst=ui_inst;c.cursor=LoadCursorW(0,(const U16*)32512);c.brush=(HANDLE)16;c.name=W("TheSepGuardWindow461");
+        UiClass c={0};c.proc=ui_proc;c.inst=ui_inst;c.cursor=LoadCursorW(0,(const U16*)32512);c.brush=(HANDLE)16;c.name=W("TheSepGuardWindow463");
         if(!ui_inst||!RegisterClassW(&c)){ui_inst=0;return -1;}
     }
     int width=kind==3?690:580,height=kind==3?620:kind==2?380:420;
-    ui_win=CreateWindowExW(0,W("TheSepGuardWindow461"),W("TheSep Guard v0.46.1 Alpha"),0x00CA0000u,(int)0x80000000u,(int)0x80000000u,width,height,0,0,ui_inst,0);
+    ui_win=CreateWindowExW(0,W("TheSepGuardWindow463"),W("TheSep Guard v0.46.3 Alpha"),0x00CA0000u,(int)0x80000000u,(int)0x80000000u,width,height,0,0,ui_inst,0);
     if(!ui_win)return -1;
     int ok=1;
     if(kind==1){
         ok=!!ui_label(W("TheSep Guard Alpha — выбор режима"),20,16,520,24);
-        ok=!!ui_label(W("Рабочая альфа: история, Unranked и лобби Melee проверены.\r\nЗащита ещё тестируется; только выделенный ПК, Defender включён.\r\nЗакройте SC2 и Battle.net. Не открывайте публичную игротеку.\r\nAMSI может обращаться к облаку. Сеанс WFP — до 15 минут."),20,49,520,88)&&ok;
+        ok=!!ui_label(W("Рабочая альфа: история, Unranked и лобби Melee проверены.\r\nЗащита ещё тестируется; только выделенный ПК, Defender включён.\r\nЗакройте SC2 и Battle.net. Не открывайте публичную игротеку.\r\nAMSI может обращаться к облаку. Сеанс без таймера."),20,49,520,88)&&ok;
         ok=!!ui_btn(W("No Previews — без загрузки превью"),20,144,520,40,101)&&ok;
         ok=!!ui_btn(W("Checked Previews — с проверкой превью"),20,190,520,40,105)&&ok;
         ok=!!ui_label(W("Checked Previews: совместимость Melee подтверждена в тестах.\r\nДопустимые форматы проверяются; защита не является полной."),20,234,520,43)&&ok;
@@ -80,7 +80,7 @@ static int ui_open(int kind,const U16 *report){
         ok=!!ui_label(checked_enabled?W("Alpha — Checked Previews"):W("Alpha — No Previews"),20,16,520,25);
         ui_status=ui_label(W("Фильтрация активна. Battle.net запущен.\r\nЗапустите SC2 через лаунчер."),20,52,520,55);
         ok=!!ui_status&&ok;
-        ok=!!ui_label(checked_enabled?W("Превью проверяются перед передачей; до 8 попыток за сеанс.\r\nЛимит WFP — 15 минут. Альфа не является песочницей.\r\nНе открывайте публичную игротеку.\r\nПо окончании закройте SC2 и Battle.net."):W("Превью .s2mv не загружаются через прокси.\r\nСеанс WFP — до 15 минут с момента установки.\r\nЗащита ограничена; не открывайте публичную игротеку.\r\nПо окончании закройте SC2 и Battle.net."),20,115,520,82)&&ok;
+        ok=!!ui_label(checked_enabled?W("Превью проверяются перед передачей; до 8 попыток за сеанс.\r\nWFP работает до завершения сеанса. Не песочница.\r\nНе открывайте публичную игротеку.\r\nПо окончании закройте SC2 и Battle.net."):W("Превью .s2mv не загружаются через прокси.\r\nWFP работает до завершения сеанса.\r\nЗащита ограничена; не открывайте публичную игротеку.\r\nПо окончании закройте SC2 и Battle.net."),20,115,520,82)&&ok;
         ok=!!ui_btn(W("Отметить ошибку игры (необязательно)"),20,202,520,31,202)&&ok;
         ui_button=ui_btn(W("Завершить сеанс и показать отчёт"),20,240,520,40,201);
         ok=!!ui_button&&ok;

@@ -1,6 +1,6 @@
 #include "wfp.h"
 #include "strict_policy.h"
-#define TITLE W("TheSep Guard v0.45 — WFP")
+#define TITLE W("TheSep Guard v0.46.3 — WFP")
 extern U32 GetModuleFileNameW(HANDLE,U16*,U32);
 static U32 err;
 static void hex(U32 v){add(W("0x"));
