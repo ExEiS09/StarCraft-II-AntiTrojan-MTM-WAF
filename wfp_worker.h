@@ -1,8 +1,12 @@
 #include "wfp.h"
 #include "strict_policy.h"
-#define TITLE W("TheSep Guard v0.46.3 — WFP")
+#include "ranked_policy.h"
+#define TITLE W("TheSep Guard v0.47.2 — WFP")
 extern U32 GetModuleFileNameW(HANDLE,U16*,U32);
 static U32 err;
+/* Set only while installing a strict policy; zero otherwise. */
+static const U16 *install_stage;
+static U32 install_index,install_total,installAbort,installClose;
 static void hex(U32 v){add(W("0x"));
     for(int i=28;i>=0;i-=4){U32 d=(v>>i)&15;
         U16 a[]={(U16)(d<10?'0'+d:'A'+d-10),0};
@@ -35,6 +39,11 @@ static void wfp_fail(const U16*s){pos=0;
     add(s);
     add(W("\r\nКод: "));
     hex(err);
+    if(install_stage){
+        add(W("\r\nСтадия WFP: "));add(install_stage);
+        if(install_index){add(W("\r\nПравило: "));num(install_index);add(W(" / "));num(install_total);}
+        add(W("\r\nAbort / Close: "));hex(installAbort);add(W(" / "));hex(installClose);
+    }
     if(diag_mask){add(W("\r\nМаска несовпадения: "));
         hex(diag_mask);
         add(W("\r\nСемейство: "));
@@ -158,23 +167,34 @@ static int remove_verify(HANDLE h,U64 *ids,U32 count){
 }
 static int install_strict(const U16*path,U16 direct,U16 local,U32 profile,HANDLE*out,U64 *ids){
     HANDLE h=0;Blob*b=0;Session session;Sublayer sub;
-    U32 rules[4],count=profile_rules(profile,rules)*2;
+    U32 rules[4],count=profile==PROFILE_RANKED?RANK_FILTER_COUNT:profile_rules(profile,rules)*2;
+    install_stage=W("параметры");install_index=0;install_total=count;installAbort=installClose=0;
+    if(profile==PROFILE_RANKED&&(direct!=1119||local!=8573)){err=87;return 0;}
     if(!direct||!local||direct==local||!count){err=87;return 0;}
     zero(&session,sizeof(session));zero(&sub,sizeof(sub));
     session.flags=DYNAMIC;session.timeout=5000;session.display.name=W("TheSep Guard strict test");
+    install_stage=W("EngineOpen");
     if((err=FwpmEngineOpen0(0,10,0,&session,&h)))return 0;
+    install_stage=W("GetAppId");
     if((err=FwpmGetAppIdFromFileName0(path,&b))||!b||!b->size||!b->data)goto fail;
+    install_stage=W("TransactionBegin");
     if((err=FwpmTransactionBegin0(h,0)))goto fail;
     sub.key=ownsub;sub.display.name=W("TheSep Guard strict test");sub.weight=0x7000;
+    install_stage=W("SubLayerAdd");
     if((err=FwpmSubLayerAdd0(h,&sub,0)))goto abort;
+    install_stage=W("FilterAdd");
     for(U32 i=0;i<count;i++){
-        if((err=strict_add(h,(i&1)?&layer6:&layer4,b,rules[i/2],direct,local,&ids[i])))goto abort;
+        install_index=i+1;
+        if((err=profile==PROFILE_RANKED?rank_add_filter(h,b,i,&ids[i]):strict_add(h,(i&1)?&layer6:&layer4,b,rules[i/2],direct,local,&ids[i])))goto abort;
     }
+    install_stage=W("TransactionCommit");install_index=0;
     if((err=FwpmTransactionCommit0(h)))goto abort;
+    install_stage=W("FilterReadback");
     for(U32 i=0;i<count;i++){
+        install_index=i+1;
         Filter*f=0;
         err=FwpmFilterGetById0(h,ids[i],&f);
-        int ok=!err&&strict_readback(f,(i&1)?&layer6:&layer4,b,rules[i/2],direct,local);
+        int ok=!err&&(profile==PROFILE_RANKED?rank_readback(f,b,i):strict_readback(f,(i&1)?&layer6:&layer4,b,rules[i/2],direct,local));
         if(f)FwpmFreeMemory0((void**)&f);
         if(!ok){
             U32 original=err?err:0xE0010020u+i;
@@ -182,10 +202,10 @@ static int install_strict(const U16*path,U16 direct,U16 local,U32 profile,HANDLE
             FwpmFreeMemory0((void**)&b);err=original;return 0;
         }
     }
-    FwpmFreeMemory0((void**)&b);*out=h;return 1;
-    abort:FwpmTransactionAbort0(h);
+    FwpmFreeMemory0((void**)&b);*out=h;install_stage=0;install_index=0;return 1;
+    abort:installAbort=FwpmTransactionAbort0(h);
     fail:if(b)FwpmFreeMemory0((void**)&b);
-    FwpmEngineClose0(h);return 0;
+    installClose=FwpmEngineClose0(h);return 0;
 }
 static int wfp_attempt(const Address*a){Sock c=socket(2,1,6);
     if(c==BADSOCK)return -1;

@@ -1,4 +1,4 @@
-# TheSep Guard v0.46.3 Alpha
+# TheSep Guard v0.47.2 Alpha
 
 Functional alpha of the Windows resource filter and cache monitor for StarCraft II. Independent project; not a Blizzard product, antivirus, sandbox, or verified security patch.
 
@@ -20,7 +20,7 @@ No Previews reduces exposure to the observed preview delivery route rather than 
 ```text
 SC2 — exact supported executable path
   │
-  ├─ WFP: direct external TCP only port 1119; UDP blocked
+  ├─ WFP: direct external TCP 1119; Checked also 24.105.57.0/24 on TCP/UDP 3724
   └─ localhost:8573 — attributed HTTP request
        │
        ├─ strict .s2mv from SC2 → local 404, empty body, no upstream
@@ -97,3 +97,15 @@ The v0.46.1 extended test ended at 900,203 ms with helper code 15: the old fixed
 ## v0.46.3 — Ranked endpoint diagnostics
 
 In v0.46.2 the 78-minute session ended normally, but Ranked disconnected when a match was found. The existing WFP log showed 10 UDP and 2 TCP drops for destination port 3724. Historical Blizzard guidance lists 3724 for SC2; this correlation does not establish cause or server identity. The helper now makes a second bounded read-only query of existing events for exact SC2 application and remote port 3724, reporting only drops attributed to this session’s own filters and externally scoped destination addresses. Local addresses and packet bodies are not recorded. Entries are unverified counterparties, not a trusted server list. No new traffic permissions or other policy changes. Windows integration pending.
+
+## v0.47 — Ranked compatibility experiment
+
+Two failed Ranked attempts in v0.46.3 produced 18 TCP/UDP 3724 drops to 24.105.57.82 and 24.105.57.89, in Blizzard-originated prefix 24.105.57.0/24 (AS57976). Checked Previews excludes only those two exact IPv4 destinations at port 3724 from its own deny filters; no permit filters are added. The 12 filters are transactionally installed and read back; No Previews retains four. Other IPs, ports and IPv6 are unchanged, as are CDN and preview checks. Port 3724 payloads are not validated; network attribution is not a safety proof. Other servers may still be blocked. Host-model tests are not Windows WFP integration tests.
+
+## v0.47.1 — WFP startup hotfix
+
+Corrected the SDK GUID for FWPM_CONDITION_IP_REMOTE_ADDRESS (v0.47 returned FWP_E_CONDITION_NOT_FOUND, 0x80320002). Added filter-install stage/index reporting and SDK GUID regression assertion. No change to the network or preview policy. Windows startup must be retested.
+
+## v0.47.2 — fixed Ranked prefix
+
+Windows v0.47.1 installed and removed all 12 filters successfully, but Ranked selected two new addresses, 24.105.57.214 and .240. Checked now excludes the single fixed Blizzard-originated 24.105.57.0/24 prefix on TCP/UDP 3724 from its own deny rules (10 filters); no dynamic address learning, adjacent prefixes, other ports or IPv6 expansion. No Previews remains at four filters. Direct 3724 traffic is not content-validated; prefix attribution is not a safety proof. CDN/preview/cache rules unchanged. Windows compatibility requires further testing.

@@ -1,3 +1,15 @@
+## v0.47.2 Alpha — Ranked fixed prefix
+
+- Windows v0.47.1 confirmed WFP 12/12; two new 3724 destinations within the same Blizzard-originated /24 were blocked.
+- Checked only: a single fixed 24.105.57.0/24 TCP/UDP 3724 exception; ten deny filters. No automatic expansion.
+- No Previews, other routes and content checks unchanged. Direct 3724 content is unvalidated; Windows integration pending.
+
+## v0.47.1 Alpha — WFP startup hotfix
+
+- Correct remote-address SDK GUID after 0x80320002.
+- Report installation stage, rule index and transaction abort / engine close return codes on failure.
+- Network and preview policies unchanged. Windows integration pending.
+
 ## v0.46.3 Alpha — Ranked endpoint diagnostics
 
 - 78-minute v0.46.2 session completed; Ranked disconnected on match found.

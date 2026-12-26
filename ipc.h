@@ -114,6 +114,7 @@ static int start_wfp(void){
     args[at]=0;
     append16(args,&at,W(" "));
     append16(args,&at,nonce);
+    append16(args,&at,checked_enabled?W(" checked"):W(" strict"));
     ShellInfo si;
     zero(&si,sizeof(si));
     si.size=sizeof(si);
@@ -133,11 +134,14 @@ static int start_wfp(void){
     fail:stop_wfp();
     return 0;
 }
-static U32 elevated_worker(const U16*pid_arg,const U16*nonce){
+static U32 elevated_worker(const U16*pid_arg,const U16*nonce,const U16*mode){
+    int ranked=equal_i(mode,W("checked"));
+    if(!ranked&&!equal_i(mode,W("strict")))return 10;
+    U32 profile=ranked?PROFILE_RANKED:PROFILE_LOCAL,count=session_filter_count(ranked);
     U32 pid=decimal_pid(pid_arg);
     if(!pid||!valid_nonce(nonce)||!ownpath()||elevated(GetCurrentProcess())!=1)return 10;
     HANDLE parent=OpenProcess(0x101000,0,pid),ready=0,stop=0,h=0;
-    U64 ids[STRICT_MAX_FILTERS];
+    U64 ids[RANK_FILTER_COUNT];
     U32 rc=10,outcome=0xffffffffu;
     DropTime started={0},ended={0};
     HANDLE diag=0;DropSummary*view=0;
@@ -166,7 +170,7 @@ static U32 elevated_worker(const U16*pid_arg,const U16*nonce){
     if(attr==0xffffffffu||(attr&0x410)||!game_closed()){rc=12;
         goto done;
     }
-    if(!install_strict(path,1119,8573,PROFILE_LOCAL,&h,ids)){wfp_fail(W("Не удалось установить или проверить фильтры."));
+    if(!install_strict(path,1119,8573,profile,&h,ids)){wfp_fail(W("Не удалось установить или проверить фильтры."));
         rc=13;
         goto done;
     }
@@ -177,10 +181,10 @@ static U32 elevated_worker(const U16*pid_arg,const U16*nonce){
     outcome=helper_wait_end(WaitForMultipleObjects,parent,stop);
     GetSystemTimeAsFileTime(&ended);
     rc=helper_wait_result(outcome);
-    cleanup:if(!remove_verify(h,ids,profile_filters(PROFILE_LOCAL))){rc=16;
+    cleanup:if(!remove_verify(h,ids,count)){rc=16;
     }h=0;
     if(!rc&&outcome==1&&view&&WaitForSingleObject(parent,0)==258){
-        DropSummary local;read_drops(&local,path,ids,profile_filters(PROFILE_LOCAL),started,ended);
+        DropSummary local;read_drops(&local,path,ids,count,started,ended);
         *view=local;
     }
     done:if(view)UnmapViewOfFile(view);

@@ -34,6 +34,7 @@ static HANDLE wfp_process;
 static U32 filter_lost;
 static U32 wfp_result;
 #include "route_profiles.h"
+#include "ranked_route.h"
 
 static int cache_watch_start(void),cache_watch_roots_covered(void);
 static void cache_watch_stop(void),cache_watch_report(void),cache_postflight(void),cache_postflight_report(void);
@@ -49,14 +50,14 @@ void entry(void){
     int argc=0;
     U16**argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(!argv)ExitProcess(10);
-    if(argc==4&&equal_i(argv[1],W("--wfp-worker"))){U32 rc=elevated_worker(argv[2],argv[3]);
+    if(argc==5&&equal_i(argv[1],W("--wfp-worker"))){U32 rc=elevated_worker(argv[2],argv[3],argv[4]);
         LocalFree(argv);
         ExitProcess(rc);
         return;
     }
     LocalFree(argv);
     if(argc!=1)ExitProcess(10);
-    const U16*title=W("TheSep Guard v0.46.3 Alpha");
+    const U16*title=W("TheSep Guard v0.47.2 Alpha");
     int vm=ui_open(1,0);
     if(vm<=0||vm==4){if(vm<0)MessageBoxW(0,W("Не удалось открыть окно Guard."),title,0x10);ExitProcess(0);}
     if(BCryptOpenAlgorithmProvider(&provider,W("SHA256"),0,0)!=0||!provider){MessageBoxW(0,W("Ошибка открытия SHA-256. Самотест прерван."),title,0x10);

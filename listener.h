@@ -71,7 +71,7 @@ static U32 summary_cache_count,summary_cache_z0,summary_cache_z16;
 static U32 candidate_counts[QC_END+1];
 static U32 pids[512],groups[512],pid_count,process_samples,tcp_samples,tcp_errors,remote80,remote443,remote_other,local_proxy,sc2_samples;
 static U32 tcp_buffer[262144];
-static U32 snapshot_error,offpolicy_est_stop;
+static U32 snapshot_error,offpolicy_est_stop,rank_tcp_seen,rank_tcp_est,rank_tcp_unpinned;
 static U16 process_names[512][260];
 static U32 bygroup[3][4],established[3][3],peer_group[4],depot_peer[4],depot_shape[4];
 static U32 peer_buffer[262144];
@@ -188,7 +188,9 @@ static void tcp_sample(U32 af){
                 bygroup[g][3]++;
             }continue;
         }
-        if(g==0){sc2_ports[p]++;if(state==5){sc2_est[p]++;if(p!=1119){offpolicy_est_stop++;stop_due(STOP_TCP);}}}
+        if(g==0){sc2_ports[p]++;U32 ip=af==2?mib_ip4(r[3]):0;
+            if(p==RANK_ROUTE_PORT){if(af==2&&ranked_pin(ip)){rank_tcp_seen++;if(state==5)rank_tcp_est++;}else rank_tcp_unpinned++;}
+            if(state==5){sc2_est[p]++;if(!ranked_tcp_allowed(checked_enabled,af==2,ip,p)){offpolicy_est_stop++;stop_due(STOP_TCP);}}}
         U32 k=p==80?0:p==443?1:2;
         bygroup[g][k]++;
         if(state==5)established[g][k]++;
@@ -486,11 +488,11 @@ static void isolated_mode(const U16*title){
     if(t&&s){
         cache_postflight();
         pos=0;msg[0]=0;
-        add(W("TheSep Guard v0.46.3 Alpha\r\n"));
+        add(W("TheSep Guard v0.47.2 Alpha\r\n"));
         add(checked_enabled?W("Checked Previews — отчёт сеанса"):W("No Previews — отчёт сеанса"));
         add(W("\r\nСостояние до завершения: "));add(!launcher_started?W("Battle.net не запущен"):session_interrupted?W("прокси или WFP остановился до завершения"):W("завершено пользователем"));
         add(W("\r\nДлительность сеанса (мс, до начала завершения): "));num(elapsed_ms);
-        add(W("\r\nWFP старт / откат: "));num(wfp_started?profile_filters(PROFILE_LOCAL):0);add(W(" / "));num(rollback?profile_filters(PROFILE_LOCAL):0);
+        add(W("\r\nWFP старт / откат: "));num(wfp_started?session_filter_count(checked_enabled):0);add(W(" / "));num(rollback?session_filter_count(checked_enabled):0);
         add(W("; код / потеря helper: "));num(wfp_result);add(W(" / "));num(filter_lost);
         add(W("\r\nПуть SC2 OK / другой / неизвестно: "));num(path_ok);add(W(" / "));num(path_bad);add(W(" / "));num(path_unknown);
         add(W("\r\nПодтверждённо завершившийся PID / ошибка Win32 / стадия / PID: "));num(path_gone);add(W(" / "));num(path_error);add(W(" / "));num(path_stage);add(W(" / "));num(path_pid);
@@ -513,7 +515,8 @@ static void isolated_mode(const U16*title){
         for(U32 k=NP_UPSTREAM;k<NP_RESULTS;k++){if(k>NP_UPSTREAM)add(W(" / "));num(np_reasons[k]);}
         add(W("\r\nПоследний HTTP / стадия: "));num(np_last_http);add(W(" / "));num(np_last_stage);
         U32 offpolicy=0;for(U32 p=1;p<65536;p++)if(p!=1119)offpolicy+=sc2_ports[p];
-        add(W("\r\nНаблюдения TCP SC2 вне 1119 / EST стоп: "));num(offpolicy);add(W(" / "));num(offpolicy_est_stop);
+        add(W("\r\nНаблюдения TCP SC2 вне 1119 / EST вне политики (стоп): "));num(offpolicy);add(W(" / "));num(offpolicy_est_stop);
+        add(W("\r\nRanked 3724: режим / TCP наблюдения в /24 / EST / прочие IP: "));add(checked_enabled?W("24.105.57.0/24"):W("запрет"));add(W(" / "));num(rank_tcp_seen);add(W(" / "));num(rank_tcp_est);add(W(" / "));num(rank_tcp_unpinned);
         add(W("\r\nПревью в кеше до / после: "));num(cache_preview_before);add(W(" / "));if(cache_preview_post_valid)num(cache_preview_after);else add(W("нет данных"));
         add(W("; событий записи: "));num(cache_preview_changed);
         cache_postflight_report();
@@ -537,7 +540,7 @@ static void isolated_mode(const U16*title){
             else add(W("?"));
             add(W(" / событий "));num(r->count);add(W(" / мс "));num(r->first);add(W("-"));num(r->last);
         }
-        add(W("\r\nАдреса не являются подтверждённым списком серверов. Правила WFP не расширены; локальные адреса и тела не записываются."));
+        add(W("\r\nАдреса не являются подтверждённым списком серверов. Исключение Checked только для 24.105.57.0/24:3724 TCP/UDP. Локальные адреса и тела не записываются."));
 
         history_report();
         if(ui_open(3,msg)<0)MessageBoxW(0,msg,title,0x40);
